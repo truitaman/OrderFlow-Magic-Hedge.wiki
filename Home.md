@@ -250,7 +250,7 @@ The gate requires a short warmup period when first added to a pair. Until then, 
 
 ---
 
-## 📊 11. ATR Strength Classifier (Hedge Exclusive)
+## 📊 11. ATR Strength Classifier
 
 *A ranging market and a trending market look the same to a fixed threshold. One deserves caution, the other deserves confidence.*
 
@@ -272,7 +272,7 @@ The classifier is enabled in both `hedge_scalp` and `hedge_institutional` preset
 
 ---
 
-## 📉 12. ROC Momentum Filter (Hedge Exclusive)
+## 📉 12. ROC Momentum Filter 
 
 *Getting into a move just as it's dying is one of the most common entry mistakes in automated trading.*
 
