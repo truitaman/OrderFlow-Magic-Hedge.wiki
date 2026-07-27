@@ -1197,13 +1197,12 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 
 Requires a valid **Gunbot license** (Ultimate, Unlimited, BR, or MM).
 
-> 🛒 **Purchase Wick Magic Hedge — soon™**
+> 🛒 **Purchase Wick Magic Hedge ™** https://checkout.gunbot.com/crazymop/wmhedge
 
 👉 **Join the Telegram community:**  
 https://t.me/+pztaQ-2x7ZFmNDc0
 
-Already running Wick Magic Futures?  
-→ Hedge is a separate strategy file — ask in Telegram for bundle options.
+
 
 No Gunbot license yet?  
 → [gunbot.com](https://gunbot.com/es)
