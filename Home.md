@@ -63,6 +63,8 @@ Everything else — all trading parameters — is read from the LONG pair's conf
 
 > **To add a hedge pair:** Configure `USDT-YOURPAIR-LONG` with any preset. Add it to Gunbot. The `-SHORT` pair is created automatically on the first tick.
 
+> **Note — Hyperliquid is architecturally different.** Everything above describes native hedge on Bitget and Bybit, where both legs run on the same exchange connection. Hyperliquid has no native hedge mode — the SHORT leg lives on a **second exchange connection** (a second wallet) instead of a second pair on the same connection. See [Section 27 — Multi-Exchange Hedge Setups](#-27-multi-exchange-hedge-setups--binance-futures--hyperliquid-v117) for the Hyperliquid and Binance Futures setup flows.
+
 ---
 
 ## 🔹 3. OrderFlow Trading in Hedge Mode
@@ -784,7 +786,9 @@ Clone of `hedge_scalp_fast` with Dynamic Ratio (Confluence) enabled.
 
 ### Single-Direction Profiles
 
-For exchanges that do not support native hedge mode (Binance Futures, dYdX v4, Kraken Futures, BYDFi). These profiles use the full OrderFlow engine but manage one position at a time. HCM, SHORT slave coordination, and Short Trade Size Per Entry are not used.
+For exchanges that do not support hedge mode at all — native or cross-quote (dYdX v4, Kraken Futures, BYDFi). These profiles use the full OrderFlow engine but manage one position at a time. HCM, SHORT slave coordination, and Short Trade Size Per Entry are not used.
+
+> Binance Futures is no longer in this category as of v1.1.7 — it runs full hedge mode via the cross-quote topology. See [Section 27](#-27-multi-exchange-hedge-setups--binance-futures--hyperliquid-v117).
 
 ### `orderflow_scalp_fast`
 
@@ -918,6 +922,11 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | **KP ATR Trail Distance Multiplier** | `1.4` | ATR mode: trail distance = this × ATR × qty. Range: 0.2–4. |
 | **KP ATR Take Profit Multiplier** | `0` | ATR mode: take profit = this × ATR × qty. 0 = disabled. Range: 0–6. |
 | **Circuit Breaker — Max Daily Loss %** | `0` | Daily realized PnL circuit breaker. Blocks ALL entries (LONG and SHORT) until midnight UTC when threshold is breached. 0 = disabled. Range: 0–20. |
+| **Enable Absolute OI Guard** | `false` | Hyperliquid only. Blocks new entries and DCA when the coin's total market-wide Open Interest notional exceeds Max OI Notional (USD). |
+| **Max OI Notional (USD)** | `0` | Absolute OI ceiling for the guard above. 0 = disabled. |
+| **Enable OI Delta Guard** | `false` | Hyperliquid only. Blocks new entries and DCA when Open Interest has moved more than Max OI Delta (%) within the trailing window. |
+| **Max OI Delta (%)** | `25` | Maximum allowed Open Interest change within the delta window before blocking. |
+| **OI Delta Window (min)** | `15` | Trailing window, in minutes, for the OI Delta Guard. |
 
 ### Smart Capital Management
 
@@ -1052,46 +1061,100 @@ Both sides are visible simultaneously. The LONG master shows the full state; the
 
 ### LONG Master Sidebar
 
+This is a real v1.1.7 example from a Hyperliquid multi-instance hedge — note the wallet-disambiguated balance labels (`Wallet Bal (LONG)` / `Wallet Bal (SHORT)`), new in v1.1.7:
+
 ```text
-🌊 WM Hedge v1.0.5         LONG
-ROC (annualized)            247.0%
-📊 Market Type              🐂 BULLISH
-──────────────────────────────────────
-── 🔴 SHORT ──              0.0430 @ 66420.0
-💰 SHORT ROE                -0.182%
-📊 SHORT uPnL               -0.31 USDT
-💥 SHORT Liq                72310.00
-💸 Funding                  0.0100%
-🏦 Wallet Bal               520.40 USDT
-── 🟢 LONG ──               0.0420 @ 65800.0
-──────────────────────────────────────
+🌊 WM Hedge v1.1.7                  LONG
+📊 Market Type              ⬜ NEUTRAL
+ROC (annualized)           0.0%
+────────────────────────────────────────
+── 🟢 LONG ──                   22.1900 @ 59.7137
+💰 LONG ROE                 -8.269%
+📊 LONG uPnL                -23.25 USDC
+💥 LONG Liq                 n/a
+💸 Funding                  -0.0003%
+🏦 Wallet Bal (LONG)        4420.95 USDC
+── 🔴 SHORT ──                  0.5700 @ 57.4236
+💰 SHORT ROE                -10.818%
+📊 SHORT uPnL               -0.71 USDC
+💥 SHORT Liq                567.46
+💸 Funding                  -0.0003%
+🏦 Wallet Bal (SHORT)       312.52 USDC
+────────────────────────────────────────
 ── 🏦 HCM ──
-💹 Combined uPnL            +1.24 USDT
-🎯 Target (USDT)            1.24 / $5.00 (+24%)
-🛑 Drawdown Stop            1.24 / -$20.00 (0%)
-⚖️ L/S Ratio                1.95 (target 2.00) ✅
-🕐 Cycle Age                4.2h / 48.0h
-──────────────────────────────────────
-🌊 Signal (LONG)            🟢 BULLISH
-⚖️ Imbalance                0.0612
-🟢 Buy threshold            0.0580
-🔴 Sell threshold           -0.0520
-🧬 GA samples               850 / 180 ✓
+💹 Combined uPnL            -23.96 USD
+⚖️ L/S Ratio               38.93 (target 2.60) — LONG blocked
+────────────────────────────────────────
+🌊 Signal (LONG)            🔴 BEARISH
+⚖️ Imbalance               -0.903
+🟢 Buy threshold            0.05
+🔴 Sell threshold           -0.0561
+🧬 GA samples               700 / 120 ✓
+🧊 Iceberg bid              NO
+🧊 Iceberg ask              NO
 🪤 Trap guard               CLEAR
-📊 ATR Strength             📈 AVERAGE ×1.00
+🔬 PTH trades               1000 (0s ago)
+🔄 Rebuy enabled            YES
+🔒 Above guard              WAITING PARTIAL
+📉 Next DCA (drop)          ⛔ S/R 2/2
+📈 Scale up                 OFF
+🏗️ S/R gate                ON (±1%)
+🏗️ S/R zone                2/2
+🔄 S/R DirExit              OFF
+🐋 Absorption               ON
+📊 ATR Strength             💀 DEAD ×1.15
 📉 ROC Filter               ✅ Active | p1 b3 ≥0.2%
-⚡ Vol Gate                 P38 / 80
-──────────────────────────────────────
-📌 Mark Price               66380.00
-💸 Funding Rate             🟢 0.0100% / 1h
-⏰ Next Funding             42m 15s
-🛡️ Funding Guard (LONG)     ✅ CLEAR (87% APR)
-──────────────────────────────────────
-🔪 Kill Position            $-0.31 / -$50.0 [USD]
-🚨 Circuit Breaker          $0.00 / -$30.0
-🛡️ Liq. Limit (%)           20% (SAFE ✓)
-🪢 Rekt Liq. Price          61,200.00 (7.8% dist)
+────────────────────────────────────────
+Trading Limit              200.00 USDC
+🕯️ Heikin Color            red
+🏦 Total Capital            2000.00 USDC
+💼 Used Capital             260.36 USDC
+📊 Capital Used (%)         13.02%
+🤖 Smart Capital            OFF
+📈 Realized P&L             0.00 USDC
+📉 Unrealized P&L           -23.25 USDC
+📊 PnL (ROE %)              -8.27%
+🪢 Rekt Liq. Price          n/a
+🛡️ Liq. Limit              n/a
+🔪 Kill Position            OFF
+🚨 Circuit Breaker          OFF
+⚠️ Margin Usage            16.12%
+🕒 Days Trading             4 days
+💰 Position margin          260.36 USDC
+💵 Margin available         3193.75 USDC
+📦 Position size            22.19 HYPE
+📉 Current Volume           115.98
+📊 Avg Volume               2,495.71
+🕒 Buy Cooloff              CLEAR
+📦 Total Volume             1325.05 USDC
+────────────────────────────────────────
+⚙️ Mode                    💰 CLOSE
+📐 Profit Mode              Price %
+🎯 Target Exit              60.6094
+🎗️ Dyn Trailing            0.30%
+🔻 Trailing Stop            n/a
+────────────────────────────────────────
+🏛️ Inst. Trend             NEUTRAL
+🏛️ Bull Score              4.5
+🏛️ Bear Score              3.5
+🏛️ Grade                   C
+🏛️ HTF Bias                BULL
+────────────────────────────────────────
+🌊 Partial SELL             READY
+🌊 Next Partial Close OF    59.721300 (+1.80%)
+────────────────────────────────────────
+📌 Mark Price               58.67
+💸 Funding Rate             -0.000265%/h
+📊 Cum. Funding             +1.3130 USDC
+🛡️ Funding Guard           ✅ OK (2.3% RECV)
+⏰ Next Funding             9m 9s
+📈 Open Interest            $1,326,222,432
+📉 OI Deviation 15m         -0.0%
+────────────────────────────────────────
+Order Type                 💸 Market
 ```
+
+On Bitget or Bybit native hedge, the same tile set applies, minus the Open Interest tiles (Hyperliquid-only).
 
 ### SHORT Slave Sidebar
 
@@ -1136,6 +1199,10 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 | **🕐 Cycle Age** | Time both sides have been simultaneously open / max hours |
 | **📊 ATR Strength** | Regime classification: DEAD / WEAK / AVERAGE / STRONG / REKT + multiplier |
 | **📉 ROC Filter** | ROC parameters display when enabled |
+| **🏦 Wallet Bal (LONG)** | LONG connection's wallet balance — new in v1.1.7, wallet-disambiguated for multi-instance setups |
+| **🏦 Wallet Bal (SHORT)** | SHORT connection's wallet balance — new in v1.1.7 |
+| **📈 Open Interest** | Market-wide Open Interest notional (Hyperliquid). Feeds the Absolute OI Guard. |
+| **📉 OI Deviation 15m** | Open Interest change over the trailing window. Feeds the OI Delta Guard. |
 | **🛡️ Funding Guard (LONG)** | LONG-specific funding guard status |
 | **🛡️ Funding Guard (SHORT)** | SHORT-specific funding guard status (shown on SHORT sidebar) |
 
@@ -1189,20 +1256,152 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 
 **Test on Bybit Demo first.** Bybit's demo environment uses real market data with paper balances. The strategy detects the demo flag automatically from your `config.js`. Run both pairs in demo mode for a few days to see the sidebar, confirm HCM is triggering as expected, and verify the SHORT slave is being created and managed correctly before switching to live funds.
 
-**Supported exchanges: Bitget and Bybit only.** Hedge mode requires exchange-level support for simultaneous LONG+SHORT positions on the same pair. Binance Futures and Kraken Futures can run this strategy in single-direction mode, but HCM, master/slave coordination, and **Short Trade Size Per Entry** require a native hedge exchange.
+**On Hyperliquid, fund both wallets symmetrically.** Equal balances on `hyperliquid` and `hyperliquid#2` mean you never have to reason about capital caps or worry about one wallet running out of room before the other. If you must run asymmetric, set **Hedge SHORT Capital Cap (USD)** — but see the note below on how it interacts with Dynamic Ratio.
+
+**Keep leverage conservative on multi-exchange hedges.** As a starting point: 2–5x for swing timeframes, 5–10x for scalp presets — the same guidance that applies to native hedge. Leverage doesn't buy directional edge on a hedged pair; both sides are open at once. It only brings your liquidation price closer and raises funding cost.
+
+**Watch for tension between `CAPITAL_SHORT` and Dynamic Ratio.** If Dynamic Ratio wants more SHORT exposure than your capital cap allows, new SHORT entries are blocked and logged instead of exceeding the cap. If you see this often, raise the cap or adjust the ratio rather than leaving the two fighting each other.
+
+**Set `Min Notional (USD) — Compound Guard` once compounding is on**, on any exchange. As profits compound and trade size shrinks, an order can silently drop below the exchange minimum and get rejected. This setting catches it and logs it clearly instead.
+
+**Run one exchange family per Gunbot instance.** The strategy's cross-exchange safety guard protects you either way, but the cleanest setup — and the easiest to reason about — is one family (e.g. `hyperliquid` + `hyperliquid#2`, or Bitget alone) per instance.
+
+**Enable logging on the master pair only.** The SHORT slave doesn't need its own log stream — all the meaningful state lives on the master.
+
+**Supported exchanges: Bitget, Bybit, Binance Futures, and Hyperliquid.** Bitget and Bybit run native hedge — both legs on one connection. Binance Futures runs hedge via a cross-quote pair (see Section 27). Hyperliquid runs hedge via a second exchange connection/wallet (multi-instance — see Section 27). dYdX v4 and Kraken Futures can run this strategy in single-direction mode only; HCM, master/slave coordination, and **Short Trade Size Per Entry** require one of the four hedge-capable exchanges above.
+
+---
+
+## 🔀 27. Multi-Exchange Hedge Setups — Binance Futures & Hyperliquid (v1.1.7)
+
+*Not every exchange lets you hold LONG and SHORT the same way. This section covers the two setups that need extra configuration beyond picking the strategy.*
+
+### Three Ways to Hold Both Sides
+
+| Topology | Exchanges | Both legs live on… | Pair naming |
+|---|---|---|---|
+| **Native Hedge** | Bitget, Bybit | One connection, one wallet | Single pair — the exchange holds both sides internally |
+| **Cross-Quote Hedge** | Binance Futures | One connection, one shared Multi-Assets margin pool | Two pairs, distinguished by **quote asset** (e.g. `USDT-DOGE` + `USDC-DOGE`) |
+| **Multi-Instance Hedge** | Hyperliquid | Two separate connections, two separate wallets | **Same pair name on both** (e.g. `USDC-BTC` on `hyperliquid` and on `hyperliquid#2`) |
+
+If you're on Bitget or Bybit, nothing below applies to you — Sections 1–26 already cover your setup in full. If you're on Binance Futures or Hyperliquid, follow the matching guide.
+
+### Setting Up Binance Futures Cross-Quote Hedge
+
+Binance Futures doesn't support two opposing positions on the same market natively, so Wick Magic Hedge uses two real markets that share collateral instead: the LONG lives on one quote asset, the SHORT on another, and Binance's Multi-Assets margin pool ties them together as if they were one position.
+
+**Step 1 — Enable Multi-Assets Mode and Cross Margin** on your Binance Futures account. Without this, the two legs draw from separate balances and stop behaving as a hedge — this is an account-level setting on Binance, not something Gunbot can enable for you.
+
+**Step 2 — Confirm both quote markets exist** for your coin, e.g. `USDT-DOGE` and `USDC-DOGE`.
+
+**Step 3 — Configure the LONG pair only.** Set **Hedge Exchange** to `binancefutures`, then set **Hedge Partner Pair** to the exact name of the pair that will hold the SHORT side.
+
+**Step 4 — Leave Hedge Role on `auto`.** The strategy resolves it for you on both pairs — you never need to set it manually in the normal flow.
+
+**Step 5 — Start the bot.** The SHORT pair is created for you automatically the first time the LONG pair ticks.
+
+**Verify:** both pairs appear in your Gunbot pair list, and the auto-created pair shows Hedge Role: `short`.
+
+### Setting Up Hyperliquid Multi-Instance Hedge
+
+Hyperliquid nets to a single position per coin, per wallet — it has no native hedge mode. Wick Magic Hedge works around this by running the LONG on one Hyperliquid connection and the SHORT on a second, separate connection (a second wallet), coordinated by the strategy across both.
+
+> ⚠️ **Do this before you start the bot.** The second Hyperliquid connection must already exist and have at least one pair configured and cycling in Gunbot. If it doesn't, the Hedge configurator engine has nothing to attach the SHORT leg to, and the bot will not create it. This is the single most common setup mistake.
+
+**Step 1 — Register the second exchange slot.** Open **Settings → License** in your Gunbot instance, then under **Connected exchanges**, click **Add exchange**. Pick **HyperLiquid** and fill in the API credentials for your second wallet. Gunbot assigns the next available slot automatically — if you already have `hyperliquid`, the new one becomes `hyperliquid#2`. Double-check **Market Type** matches your setup before saving.
+
+**Step 2 — Verify the slot is licensed.** Back on the License page, both entries should show **LICENSED SLOT**. If you're on Unlimited, you can register as many slots per exchange as you need — see [Gunbot's Unlimited settings guide](https://www.gunbot.com/support/docs/interface/gunbot-unlimited/settings/) for how slots work under that license tier.
+
+**Step 3 — Add at least one pair on `hyperliquid#2` and let it cycle.** This can be any pair — it just needs to be active in Gunbot before the partner mechanism can attach to it.
+
+**Step 4 — Configure the LONG pair on your main `hyperliquid` connection.** Set **Hedge Exchange** to `hyperliquid`, then set **Hedge Partner Exchange** to the second connection's key, e.g. `hyperliquid#2`.
+
+**Step 5 — Start the bot.** The SHORT pair is created automatically on `hyperliquid#2` the first time the LONG pair ticks.
+
+**Verify:** the sidebar on each connection is wallet-labeled, so you can always tell which wallet you're looking at, even with two Hyperliquid connections open side by side.
+
+### Why Pair Names Differ Between Setups
+
+You'll notice the SHORT pair keeps the exact same name on Hyperliquid (`USDC-BTC` on both connections) but gets distinguished by quote asset on Binance. This follows from how each exchange isolates the two legs:
+
+- On Binance, both legs share **one connection and one namespace**, so they need different pair names (different quote assets) to coexist.
+- On Hyperliquid, each leg lives on its **own connection and its own wallet** — separate namespaces from the start — so the same pair name can be reused safely on both.
+
+### Common Setup Issues
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| SHORT pair never appears | Partner exchange/pair not yet cycling before start | Add and cycle a pair on the partner connection first, then restart |
+| "0 / 0 exchange slots" on License page | Slot not registered yet | Add the exchange under Connected exchanges first |
+| SHORT leg never opens on Binance | Multi-Assets Mode or Cross Margin not enabled | Enable both in your Binance Futures account settings |
+| Sidebar shows the wrong wallet | Viewing the wrong Gunbot connection tab | Check the wallet label in the sidebar header before reading balances |
+| Entries blocked with no obvious reason | Ratio, capital cap, or funding guard blocking one side | Check the sidebar guard lines — each blocked entry is logged with the reason |
+
+---
+
+## 🛡️ 28. Open Interest Guard (Hyperliquid)
+
+Two independent gates, added alongside the Liquidation Guard in Section 14, both market-wide (not your own position):
+
+- **Absolute OI Guard** — blocks new entries and DCA when the coin's total Open Interest notional exceeds your configured ceiling. A proxy for an over-leveraged, squeeze-prone market.
+- **OI Delta Guard** — blocks new entries and DCA when Open Interest has moved sharply, up or down, within a trailing window. A sudden surge or collapse often precedes cascading liquidations.
+
+Both guards are Hyperliquid-only for now. See the Futures Safety table in Section 23 for the exact parameters.
+
+---
+
+## 🧾 29. Safe Config Example
+
+A complete, ready-to-run `config.js` for a Hyperliquid multi-instance hedge — both connections, both pairs, all strategy settings — is available as a starting template.
+
+> **[Download safeconfig-hedge-hyperliquid.js →]((https://github.com/user-attachments/files/30431843/safeconfig-hedge-hyperliquid.js))**
+
+**How to use it:**
+
+1. Download the file and rename it to `config.js`.
+2. Open it in a text or JSON-aware editor.
+3. Fill in your own wallet and API details for **both** `hyperliquid` and `hyperliquid#2` under the `exchanges` block — see the table below.
+4. Place it in your Gunbot instance folder, replacing the existing `config.js`.
+5. Start Gunbot. The pair `USDC-BTC` is preconfigured on both connections as a working example — swap it for your own pair before going live, keeping the same pair name on both connections (see [Why Pair Names Differ Between Setups](#why-pair-names-differ-between-setups) above).
+
+**Fields to fill in per exchange connection** (repeat for both `hyperliquid` and `hyperliquid#2`):
+
+
+| Field | What goes here |
+|---|---|
+| `key` | Your Hyperliquid API key |
+| `secret` | Your Hyperliquid API secret |
+| `walletAddress` | Your trading wallet address |
+| `ethWallet` | Your origin wallet (ETH address) |
+| `vaultAddress` | Only if trading through a vault — leave empty otherwise |
+
+> ⚠️ **Note on the remaining fields:** `masterkey`, `mastersecret`, `passphrase`, `master_passphrase`, `clientId`, `privKey`, and `starkPrivateKey` are part of Gunbot's shared exchange schema across all supported exchanges — not every field is necessarily read by the Hyperliquid adapter. Change gunthy_wallet to your licensed wallet too.
+
+Everything outside the `exchanges` block — the `pairs`, `strategies`, `bot`, `GUI`, and `ws` sections — is a working example and does not need to be touched to get started. Adjust `CAPITAL`, `CAPITAL_SHORT`, `TRADING_LIMIT`, `TRADING_LIMIT_SHORT`, and `LEVERAGE` to match your own account size before running it live.
+
+---
+
+## 🆕 30. Version History — v1.1.7
+
+- Full Hyperliquid multi-instance hedge support, with a dedicated Hedge Partner Exchange field
+- Binance Futures cross-quote hedge, with a dedicated Hedge Partner Pair field
+- Per-wallet isolation, so account data from one connection never leaks into the other
+- Open Interest Guard for Hyperliquid — absolute notional and delta-window modes
+- Order sizing correction for exchanges that require coin quantity instead of USD notional
+- Wallet-disambiguated sidebar labels across multi-instance setups
+- Cross-exchange safety abort to prevent cross-contamination when running multiple exchanges on one instance
+
+For the full version-by-version changelog, check the [Telegram community](https://t.me/+xQtQ9Y4AOc9lZTNk).
 
 ---
 
 ## 🛍️ Get the Strategy
 
-Requires a valid **Gunbot license** (Ultimate, Unlimited, BR, or MM).
+Requires a valid **Gunbot license** (Ultimate or Unlimited).
 
-> 🛒 **Purchase Wick Magic Hedge ™** https://checkout.gunbot.com/crazymop/wmhedge
+> 🛒 **[Purchase Wick Magic Hedge](https://checkout.gunbot.com/crazymop/wmhedge)**
 
-👉 **Join the Telegram community:**  
-https://t.me/+pztaQ-2x7ZFmNDc0
-
-
+👉 **[Join the Telegram community:](https://t.me/+xQtQ9Y4AOc9lZTNk)**
 
 No Gunbot license yet?  
 → [gunbot.com](https://gunbot.com/es)
