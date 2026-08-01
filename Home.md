@@ -6,7 +6,7 @@
 
 ## 🔹 1. What is Hedge Mode?
 
-Most futures trading is unidirectional: you pick a side — Long or Short — and you manage one position at a time. Hedge Mode is different. Exchanges like Bitget and Bybit support holding a **Long and a Short on the same asset simultaneously**, tracked as two separate position entries against the same cross-margin pool.
+Most futures trading is unidirectional: you pick a side — Long or Short — and you manage one position at a time. Hedge Mode is different. Exchanges like Bitget, Bybit, and AsterDex support holding a **Long and a Short on the same asset simultaneously**, tracked as two separate position entries against the same cross-margin pool.
 
 This is not a neutral strategy by nature. You are not frozen. Both sides have their own entry, DCA, exit, and trailing logic. You can be heavily Long while holding a small Short as insurance, or run a balanced 1:1 exposure, or tilt the ratio dynamically based on market conditions. **The strategy decides the exposure. You decide the rules.**
 
@@ -63,7 +63,7 @@ Everything else — all trading parameters — is read from the LONG pair's conf
 
 > **To add a hedge pair:** Configure `USDT-YOURPAIR-LONG` with any preset. Add it to Gunbot. The `-SHORT` pair is created automatically on the first tick.
 
-> **Note — Hyperliquid is architecturally different.** Everything above describes native hedge on Bitget and Bybit, where both legs run on the same exchange connection. Hyperliquid has no native hedge mode — the SHORT leg lives on a **second exchange connection** (a second wallet) instead of a second pair on the same connection. See [Section 27 — Multi-Exchange Hedge Setups](#-27-multi-exchange-hedge-setups--binance-futures--hyperliquid-v117) for the Hyperliquid and Binance Futures setup flows.
+> **Note — Hyperliquid is architecturally different.** Everything above describes native hedge on Bitget, Bybit, and AsterDex, where both legs run on the same exchange connection. Hyperliquid has no native hedge mode — the SHORT leg lives on a **second exchange connection** (a second wallet) instead of a second pair on the same connection. See [Section 27 — Multi-Exchange Hedge Setups](#-27-multi-exchange-hedge-setups--binance-futures--hyperliquid-v117) for the Hyperliquid and Binance Futures setup flows.
 
 ---
 
@@ -71,7 +71,7 @@ Everything else — all trading parameters — is read from the LONG pair's conf
 
 Most trading strategies read **candles** — they look at where the price has been and try to predict where it goes next. OrderFlow is different. Instead of the past, it reads **what is happening right now** in the live market.
 
-On Bitget and Bybit, two live data sources are available:
+On Bitget, Bybit, and AsterDex, two live data sources are available:
 
 ### 📖 The Live Order Book
 
@@ -170,6 +170,18 @@ If the market structure shifts after you enter, **S/R Direction Exit** provides 
 
 The exit allows a configurable loss defined by **Direction Exit Max Loss (%)**. Default is 2% ROE — enough to escape most wrong-side entries within the first few candles of the reversal.
 
+**Off by default.** In hedge mode specifically, this can close your SHORT leg the moment S/R bias flips toward LONG (or vice versa) — which is exactly what a directional bot wants, but may fight your hedge ratio if you're relying on both legs staying open. Leave it OFF unless you understand how an early one-sided close interacts with your HCM ratio guard and Dynamic Ratio settings.
+
+**Direction Exit Timeframe** controls which S/R levels are allowed to trigger the exit:
+
+| Setting | Reacts to | Use case |
+|---|---|---|
+| `all` *(default)* | Every detected level, including short-term ones | Fastest reaction, but a 5m-level flip can trigger a close |
+| `long` | Only higher-timeframe context levels | Filters out intraday noise, reacts to real structural shifts |
+| `daily` | Only daily levels | Most conservative — ignores everything except genuine daily structure changes |
+
+Applies identically to both the LONG master and the SHORT slave. If the requested timeframe doesn't have enough data yet (e.g. a new pair with no daily history), the exit simply doesn't evaluate that tick — it never silently falls back to `all` and fires on the wrong timeframe.
+
 ---
 
 ## 🔹 7. Bull & Bear Trap Detection
@@ -216,7 +228,7 @@ Crypto trades 24/7, but institutional volume isn't evenly distributed. The bulk 
 1. Configure `Signal Pair: USDT-BTC` and `Signal Exchange: binanceFutures`.
 2. On every strategy tick, the bot reads the **live order book** and **PTH tape** from Binance's `USDT-BTC` market via Gunbot's internal ledger.
 3. All signal calculations — imbalance score, GA calibration, trap detection — run against Binance data.
-4. The resulting buy/sell signal gates entries on your Bitget or Bybit hedge positions.
+4. The resulting buy/sell signal gates entries on your Bitget, Bybit, or AsterDex hedge positions.
 
 **Requirements:**
 - The signal pair **must be cycling in Gunbot** on the source exchange.
@@ -645,7 +657,7 @@ For most hedge use cases, `long` with Confluence provides stable directional con
 
 ### Native Exchange Telemetry
 
-Wick Magic Hedge reads raw WebSocket data from Bitget and Bybit. It knows your exact **Account Margin Usage**, **Unrealized PnL**, and **accumulated funding fees** for both LONG and SHORT positions directly from the exchange adapters. What you see in the sidebar is your true net profitability — not guessed math.
+Wick Magic Hedge reads raw WebSocket data from Bitget, Bybit, and AsterDex. It knows your exact **Account Margin Usage**, **Unrealized PnL**, and **accumulated funding fees** for both LONG and SHORT positions directly from the exchange adapters. What you see in the sidebar is your true net profitability — not guessed math.
 
 ### Compound Profits
 
@@ -732,6 +744,12 @@ Same 5-minute candle, tighter targets, higher re-entry count. Designed for short
 - DCA: 0.5% spacing, up to **3** re-entries
 - S/R Proximity: **1.0%** (same as Scalp)
 - Partial closes: **ON**
+
+---
+
+### `hedge_scalp_aggressive`
+
+Identical to `hedge_scalp` in every parameter — same candle, same targets, same trailing, same DCA — except **Entry Filter Profile** is set to `rapid` instead of `strict`. Position size, capital, leverage, and cooldown are all unchanged. This preset exists purely to trade `hedge_scalp` with a higher entry frequency by relaxing the context filters on new entries. See [Section 31 — Entry Filter Profile](#-31-entry-filter-profile--configuring-entry-aggressiveness) for exactly what changes and the risk trade-off.
 
 ---
 
@@ -922,11 +940,12 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | **KP ATR Trail Distance Multiplier** | `1.4` | ATR mode: trail distance = this × ATR × qty. Range: 0.2–4. |
 | **KP ATR Take Profit Multiplier** | `0` | ATR mode: take profit = this × ATR × qty. 0 = disabled. Range: 0–6. |
 | **Circuit Breaker — Max Daily Loss %** | `0` | Daily realized PnL circuit breaker. Blocks ALL entries (LONG and SHORT) until midnight UTC when threshold is breached. 0 = disabled. Range: 0–20. |
-| **Enable Absolute OI Guard** | `false` | Hyperliquid only. Blocks new entries and DCA when the coin's total market-wide Open Interest notional exceeds Max OI Notional (USD). |
+| **Enable Absolute OI Guard** | `false` | Hyperliquid and AsterDex, both LONG and SHORT. Blocks new entries (and DCA, unless OI Guard: Entry Only is on) when the coin's total market-wide Open Interest notional exceeds Max OI Notional (USD). See Section 28. |
 | **Max OI Notional (USD)** | `0` | Absolute OI ceiling for the guard above. 0 = disabled. |
-| **Enable OI Delta Guard** | `false` | Hyperliquid only. Blocks new entries and DCA when Open Interest has moved more than Max OI Delta (%) within the trailing window. |
+| **Enable OI Delta Guard** | `false` | Hyperliquid and AsterDex, both LONG and SHORT. Blocks new entries (and DCA, unless OI Guard: Entry Only is on) when Open Interest has moved more than Max OI Delta (%) within the trailing window. See Section 28. |
 | **Max OI Delta (%)** | `25` | Maximum allowed Open Interest change within the delta window before blocking. |
 | **OI Delta Window (min)** | `15` | Trailing window, in minutes, for the OI Delta Guard. |
+| **OI Guard: Entry Only** | `false` | When on, both OI guards above only block brand-new entries — DCA into an existing position is always allowed. When off (default), an active guard blocks new entries and DCA alike. |
 
 ### Smart Capital Management
 
@@ -973,6 +992,7 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | **Vol Gate Timeframe** | `period` | ATR timeframe for Vol Gate: `period`, `long`, `daily`. |
 | **Dump/Pump Protection** | `false` | Lower profit floor during confirmed adverse OB pressure for faster partial exits. |
 | **Exit: Ignore All OF Conditions** | `false` | Bypass all OF exit conditions. Exits fire on profit target and trailing only. |
+| **Entry Filter Profile** | `strict` | How much context confirmation entries require: `strict`, `balanced`, or `rapid`. See Section 31 for the full risk gradient. |
 
 ### ATR Strength Classifier (Orderflow)
 
@@ -1001,7 +1021,8 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | **Enable Smart S/R Bias** | `true` | Gate direction based on nearby S/R zones. Near support → LONG only. Near resistance → SHORT only. |
 | **Break Confirmation Candles** | `3` | Candles that must close past a zone to confirm a break. Options: 1–10. |
 | **Max Re-Entries per S/R Level** | `2` | Maximum re-entries at the same S/R level before waiting for the next zone. Range: 0–10. |
-| **S/R Direction Exit** | `true` | Early exit when position contradicts S/R bias and imbalance has flipped. Small positions only. |
+| **S/R Direction Exit** | `false` | Early exit when position contradicts S/R bias and imbalance has flipped. Small positions only. In hedge mode, this can close a leg early — see Section 6. |
+| **Direction Exit Timeframe** | `all` | Which S/R timeframes the exit reacts to: `all`, `long`, or `daily` (most conservative). See Section 6. |
 | **Direction Exit Max Position (×)** | `2` | Max position size (× single trade margin) for Direction Exit to fire. Range: 1–5. |
 | **Direction Exit Max Loss (%)** | `2` | Max ROE loss tolerated for Direction Exit. Range: 0.5–10%. |
 
@@ -1154,7 +1175,7 @@ Trading Limit              200.00 USDC
 Order Type                 💸 Market
 ```
 
-On Bitget or Bybit native hedge, the same tile set applies, minus the Open Interest tiles (Hyperliquid-only).
+On Bitget or Bybit native hedge, the same tile set applies, minus the Open Interest tiles. On AsterDex, the Open Interest tiles are included too, same as Hyperliquid.
 
 ### SHORT Slave Sidebar
 
@@ -1264,11 +1285,11 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 
 **Set `Min Notional (USD) — Compound Guard` once compounding is on**, on any exchange. As profits compound and trade size shrinks, an order can silently drop below the exchange minimum and get rejected. This setting catches it and logs it clearly instead.
 
-**Run one exchange family per Gunbot instance.** The strategy's cross-exchange safety guard protects you either way, but the cleanest setup — and the easiest to reason about — is one family (e.g. `hyperliquid` + `hyperliquid#2`, or Bitget alone) per instance.
+**Run one exchange family per Gunbot instance.** The strategy's cross-exchange safety guard protects you either way, but the cleanest setup — and the easiest to reason about — is one family (e.g. `hyperliquid` + `hyperliquid#2`, or Bitget/Bybit/AsterDex alone) per instance.
 
 **Enable logging on the master pair only.** The SHORT slave doesn't need its own log stream — all the meaningful state lives on the master.
 
-**Supported exchanges: Bitget, Bybit, Binance Futures, and Hyperliquid.** Bitget and Bybit run native hedge — both legs on one connection. Binance Futures runs hedge via a cross-quote pair (see Section 27). Hyperliquid runs hedge via a second exchange connection/wallet (multi-instance — see Section 27). dYdX v4 and Kraken Futures can run this strategy in single-direction mode only; HCM, master/slave coordination, and **Short Trade Size Per Entry** require one of the four hedge-capable exchanges above.
+**Supported exchanges: Bitget, Bybit, AsterDex, Binance Futures, and Hyperliquid.** Bitget, Bybit, and AsterDex run native hedge — both legs on one connection. Binance Futures runs hedge via a cross-quote pair (see Section 27). Hyperliquid runs hedge via a second exchange connection/wallet (multi-instance — see Section 27). dYdX v4 and Kraken Futures can run this strategy in single-direction mode only; HCM, master/slave coordination, and **Short Trade Size Per Entry** require one of the five hedge-capable exchanges above.
 
 ---
 
@@ -1280,11 +1301,11 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 
 | Topology | Exchanges | Both legs live on… | Pair naming |
 |---|---|---|---|
-| **Native Hedge** | Bitget, Bybit | One connection, one wallet | Single pair — the exchange holds both sides internally |
+| **Native Hedge** | Bitget, Bybit, AsterDex | One connection, one wallet | Single pair — the exchange holds both sides internally |
 | **Cross-Quote Hedge** | Binance Futures | One connection, one shared Multi-Assets margin pool | Two pairs, distinguished by **quote asset** (e.g. `USDT-DOGE` + `USDC-DOGE`) |
 | **Multi-Instance Hedge** | Hyperliquid | Two separate connections, two separate wallets | **Same pair name on both** (e.g. `USDC-BTC` on `hyperliquid` and on `hyperliquid#2`) |
 
-If you're on Bitget or Bybit, nothing below applies to you — Sections 1–26 already cover your setup in full. If you're on Binance Futures or Hyperliquid, follow the matching guide.
+If you're on Bitget, Bybit, or AsterDex, nothing below applies to you — Sections 1–26 already cover your setup in full. If you're on Binance Futures or Hyperliquid, follow the matching guide.
 
 ### Setting Up Binance Futures Cross-Quote Hedge
 
@@ -1339,14 +1360,53 @@ You'll notice the SHORT pair keeps the exact same name on Hyperliquid (`USDC-BTC
 
 ---
 
-## 🛡️ 28. Open Interest Guard (Hyperliquid)
+## 🛡️ 28. Open Interest Guard (Hyperliquid & AsterDex)
 
-Two independent gates, added alongside the Liquidation Guard in Section 14, both market-wide (not your own position):
+*An optional extra filter that watches the whole market, not just your own position — available on Hyperliquid and AsterDex, with more exchanges planned.*
 
-- **Absolute OI Guard** — blocks new entries and DCA when the coin's total Open Interest notional exceeds your configured ceiling. A proxy for an over-leveraged, squeeze-prone market.
-- **OI Delta Guard** — blocks new entries and DCA when Open Interest has moved sharply, up or down, within a trailing window. A sudden surge or collapse often precedes cascading liquidations.
+### What is Open Interest?
 
-Both guards are Hyperliquid-only for now. See the Futures Safety table in Section 23 for the exact parameters.
+**Open Interest (OI)** is the total value of all futures contracts currently open on a market — every Long and every Short combined, across all traders on that exchange, not just yours. Think of it as *"how much money is currently in play"* on that coin, as opposed to trading volume, which measures activity (how much has traded), not exposure (how much is currently held open).
+
+- A **steady rise in OI alongside a price move** usually confirms real conviction behind the trend — more traders are opening new positions in the direction price is moving.
+- A **very sudden spike or drop in OI**, on the other hand, often means a lot of leveraged positions just opened or got wiped out (liquidated) all at once — which can precede a burst of extra volatility in either direction.
+
+### A Worked Example — USDC-ZEC on Hyperliquid
+
+Say you're running Wick Magic Hedge on `USDC-ZEC`. The sidebar shows:
+
+```text
+📈 Open Interest         $235,247,588
+📉 OI Deviation 15m      +0.1%
+```
+
+This tells you: across every trader on Hyperliquid holding a ZEC perpetual position right now, the combined value of those open positions is about $235 million, and that figure has barely moved (+0.1%) over the last 15 minutes. That's a calm, stable market by this measure — nothing unusual is happening at the aggregate level, regardless of what your own small position is doing.
+
+Now imagine that number had instead read `+38%` in the same 15-minute window. That would mean the market-wide exposure on ZEC nearly doubled in a quarter of an hour — a lot of new leveraged bets just piled in, in one direction or another. That's exactly the kind of moment where a sudden reversal or liquidation cascade becomes more likely, and it's the situation the Deviation Guard below is built to catch.
+
+### Why It Matters
+
+Some traders like to use OI as an extra filter before entering — for example, avoiding new entries when a market already looks over-leveraged, or when OI just moved unusually fast. This is a genuinely advanced, discretionary judgment call: the "right" thresholds vary a lot from coin to coin and depend on how liquid that specific market is. There's no universal number that fits every pair, which is why both checks below ship **off by default** and are entirely opt-in.
+
+### What It Does — Two Independent, Fully Optional Checks
+
+**1. Absolute OI Guard** — blocks new entries (and, by default, also DCA — see the note below) when the coin's total market-wide Open Interest, in USD, goes above a ceiling you choose (`OI_MAX_NOTIONAL_USD`). This is a static ceiling: you're saying *"if this market's total exposure ever gets above $X, stop adding to my position until it cools back down."*
+
+**2. OI Delta Guard** — blocks new entries (and, by default, DCA) when Open Interest has moved — up or down, either direction counts — by more than a percentage you choose (`OI_MAX_DELTA_PCT`), within a time window you also choose (`OI_DELTA_WINDOW_MIN`, in minutes). Where the Absolute guard cares about the *level*, this one cares about the *speed of change* — a market that suddenly gains or loses a large chunk of its Open Interest in a short window, regardless of what the absolute level was before or after.
+
+The two checks are completely independent — you can enable one, the other, both, or neither.
+
+**What "blocks" means exactly:** by default (`OI_GUARD_ENTRY_ONLY: false`), an active guard blocks *all* new buy activity on **both legs** — a brand-new entry and a DCA add into an existing position, on the LONG side and the SHORT side alike. If you'd rather only stop fresh entries while still allowing DCA into a position you already hold, turn on **OI Guard: Entry Only** (`OI_GUARD_ENTRY_ONLY`), which limits the block to brand-new entries and leaves DCA on an existing position unaffected — again on both legs.
+
+**Scope — both LONG and SHORT.** A convulsed, over-leveraged market is just as risky for opening or adding to a Short as it is for a Long, so both checks gate entries and DCA on both sides of the hedge identically.
+
+Live Open Interest and its recent % deviation are shown directly in your sidebar at all times — that part is automatic and requires no setup, whether or not you turn either guard on.
+
+### How to Activate
+
+Both checks are disabled by default. I'd recommend leaving them off unless you're comfortable choosing your own thresholds — if you're not sure what values make sense for your market, it's completely fine to leave this off; you'll still see the live Open Interest numbers in your sidebar either way, just without anything being blocked. When you are ready to configure it, the fields live in the Futures Safety section of the editor — see Section 23 for the exact parameter table.
+
+**Available on Hyperliquid and AsterDex today. More exchanges are planned.**
 
 ---
 
@@ -1354,7 +1414,7 @@ Both guards are Hyperliquid-only for now. See the Futures Safety table in Sectio
 
 A complete, ready-to-run `config.js` for a Hyperliquid multi-instance hedge — both connections, both pairs, all strategy settings — is available as a starting template.
 
-> **[Download safeconfig-hedge-hyperliquid.js →]((https://github.com/user-attachments/files/30431843/safeconfig-hedge-hyperliquid.js))**
+> **[Download safeconfig-hedge-hyperliquid.js →](<<<REPLACE WITH GITHUB URL OF safeconfig-hedge-hyperliquid.js ONCE COMMITTED>>>)**
 
 **How to use it:**
 
@@ -1365,7 +1425,6 @@ A complete, ready-to-run `config.js` for a Hyperliquid multi-instance hedge — 
 5. Start Gunbot. The pair `USDC-BTC` is preconfigured on both connections as a working example — swap it for your own pair before going live, keeping the same pair name on both connections (see [Why Pair Names Differ Between Setups](#why-pair-names-differ-between-setups) above).
 
 **Fields to fill in per exchange connection** (repeat for both `hyperliquid` and `hyperliquid#2`):
-
 
 | Field | What goes here |
 |---|---|
@@ -1381,7 +1440,17 @@ Everything outside the `exchanges` block — the `pairs`, `strategies`, `bot`, `
 
 ---
 
-## 🆕 30. Version History — v1.1.7
+## 🆕 30. Version History
+
+### v1.2.0
+
+- **AsterDex joins the hedge family** — full native hedge mode, same design as Bitget/Bybit: both legs trade off the same account and the same collateral, no separate wallets or partner exchanges to manage
+- Live Funding Rate and cumulative funding P&L now reported for AsterDex
+- Open Interest Guard (absolute notional and delta-window modes) now available on AsterDex, alongside Hyperliquid
+- Wallet Balance accuracy pass — now reflects full account equity across all supported exchanges
+- Trade-history feed accuracy pass — now reads the true exchange tape directly
+
+### v1.1.7
 
 - Full Hyperliquid multi-instance hedge support, with a dedicated Hedge Partner Exchange field
 - Binance Futures cross-quote hedge, with a dedicated Hedge Partner Pair field
@@ -1395,9 +1464,44 @@ For the full version-by-version changelog, check the [Telegram community](https:
 
 ---
 
-## 🛍️ Get the Strategy
+## ⚡ 31. Entry Filter Profile — Configuring Entry Aggressiveness
 
-Requires a valid **Gunbot license** (Ultimate or Unlimited).
+*One dropdown that trades entry frequency for entry selectivity — without touching your capital limits, cooldowns, or DCA caps.*
+
+**Entry Filter Profile** only applies when **Enable Orderflow Mode** is ON. It doesn't change your imbalance threshold, your warmup requirement, or any capital/cooldown/DCA cap — those always apply no matter which profile you pick. What it controls is a set of five *context filters* that sit on top of the core OrderFlow signal, deciding how much extra confirmation an entry needs before firing. It applies identically to LONG and SHORT.
+
+### The Three Profiles
+
+| Profile | Institution Hours | ATR Strength | ROC Momentum | Institutional Absorption | S/R Proximity |
+|---|---|---|---|---|---|
+| **`strict`** *(default)* | ✅ required | ✅ required | ✅ required | ✅ required | ✅ required |
+| **`balanced`** | ✅ required | ✅ required | ✅ required | ❌ ignored | ❌ ignored |
+| **`rapid`** | ❌ ignored | ❌ ignored | ❌ ignored | ❌ ignored | ❌ ignored |
+
+- **`strict`** — the most selective setting, and the one that matches the strategy's default behavior. An entry needs full context confirmation across all five checks: it must be inside institution hours (or pass the scout-mode bar), the volatility regime must not be flagged as dead or extreme, momentum must not be decelerating, institutional absorption must confirm the move, and price must be near a validated S/R zone. This is the safest setting — fewer entries, but each one has cleared every available filter.
+
+- **`balanced`** — relaxes the two structural filters (Institutional Absorption and S/R Proximity) while keeping the three timing/momentum filters (Institution Hours, ATR Strength, ROC Momentum). You'll get more entries than `strict`, mainly because you're no longer requiring price to be sitting right on a validated support/resistance zone or showing absorption — but the strategy still won't enter during a dead or extreme volatility regime, outside institution hours, or when momentum is fading. A reasonable middle ground if `strict` feels too conservative for your pair.
+
+- **`rapid`** — every context filter is off. Entries fire on direction + imbalance threshold alone, the two things that are never optional. This is the highest entry frequency the strategy can produce, and also the least selective: you can get entries outside institution hours, during dead or extreme-volatility regimes, on decelerating momentum, with no absorption confirmation, and far from any S/R structure. `hedge_scalp_aggressive` ships with this profile pre-selected — use it (or set `rapid` manually) only if you specifically want maximum trade frequency and understand you're trading selectivity away to get it.
+
+### Risk Framing
+
+Moving from `strict` → `balanced` → `rapid` is a straight line from **fewer, more-confirmed entries** to **more, less-confirmed entries**. It doesn't make any single trade larger or more leveraged — your capital limits, leverage, and DCA caps are completely unaffected, exactly as the tooltip states. The risk it adds is behavioral: more entries taken with less context agreement means more entries that would have been filtered out by `strict`, which in choppier or thinner markets tends to mean a lower average win rate per entry, even though the total number of entries goes up.
+
+**Practical guidance:**
+- Start on `strict` on any new pair, especially anything other than majors (BTC, ETH, SOL).
+- Try `balanced` if `strict` feels too quiet on a liquid pair you already trust.
+- Reserve `rapid` (or `hedge_scalp_aggressive`) for pairs and conditions where you've already validated that the strategy performs well without the structural filters — not as a default starting point.
+
+### How to activate
+
+Set **Entry Filter Profile** directly in the Orderflow settings section (`strict` / `balanced` / `rapid`), or select the `hedge_scalp_aggressive` preset, which is identical to `hedge_scalp` with the profile pre-set to `rapid`.
+
+---
+
+## 🛍️ Get the Strategy, now only $499
+
+Requires a valid **Gunbot license** (Ultimate, Defi or Unlimited).
 
 > 🛒 **[Purchase Wick Magic Hedge](https://checkout.gunbot.com/crazymop/wmhedge)**
 
