@@ -6,7 +6,7 @@
 
 ## 🔹 1. What is Hedge Mode?
 
-Most futures trading is unidirectional: you pick a side — Long or Short — and you manage one position at a time. Hedge Mode is different. Exchanges like Bitget, Bybit, and AsterDex support holding a **Long and a Short on the same asset simultaneously**, tracked as two separate position entries against the same cross-margin pool.
+Most futures trading is unidirectional: you pick a side — Long or Short — and you manage one position at a time. Hedge Mode is different. Exchanges like Bitget, Bybit, AsterDex, and Hyperliquid support holding a **Long and a Short on the same asset simultaneously**, tracked as two separate position entries (natively on Bitget/Bybit/AsterDex, or across two exchange connections on Hyperliquid — see the note below).
 
 This is not a neutral strategy by nature. You are not frozen. Both sides have their own entry, DCA, exit, and trailing logic. You can be heavily Long while holding a small Short as insurance, or run a balanced 1:1 exposure, or tilt the ratio dynamically based on market conditions. **The strategy decides the exposure. You decide the rules.**
 
@@ -71,7 +71,7 @@ Everything else — all trading parameters — is read from the LONG pair's conf
 
 Most trading strategies read **candles** — they look at where the price has been and try to predict where it goes next. OrderFlow is different. Instead of the past, it reads **what is happening right now** in the live market.
 
-On Bitget, Bybit, and AsterDex, two live data sources are available:
+On Bitget, Bybit, AsterDex, and Hyperliquid, two live data sources are available:
 
 ### 📖 The Live Order Book
 
@@ -228,7 +228,7 @@ Crypto trades 24/7, but institutional volume isn't evenly distributed. The bulk 
 1. Configure `Signal Pair: USDT-BTC` and `Signal Exchange: binanceFutures`.
 2. On every strategy tick, the bot reads the **live order book** and **PTH tape** from Binance's `USDT-BTC` market via Gunbot's internal ledger.
 3. All signal calculations — imbalance score, GA calibration, trap detection — run against Binance data.
-4. The resulting buy/sell signal gates entries on your Bitget, Bybit, or AsterDex hedge positions.
+4. The resulting buy/sell signal gates entries on your Bitget, Bybit, AsterDex, or Hyperliquid hedge positions.
 
 **Requirements:**
 - The signal pair **must be cycling in Gunbot** on the source exchange.
@@ -493,6 +493,8 @@ HCM computes the real-time ratio of LONG notional to SHORT notional:
 current_ratio = long_notional / short_notional
 ```
 
+**Target Ratio Enabled** turns this entire guard on or off. When disabled, new entries are never blocked by ratio — useful if you only want the Max Unhedged absolute-gap guard further down, and don't want the two systems evaluated together.
+
 You configure a **Target Long/Short Ratio** (e.g. `2.0` = LONG exposure is 2× SHORT) and a **Ratio Tolerance** (e.g. `±0.5`). When the actual ratio drifts outside the tolerance band:
 
 - The **over-exposed side is blocked** from new entries and DCA
@@ -516,6 +518,46 @@ This means the strategy leans into directional conviction rather than enforcing 
 
 Requires **Institutional Trend Engine** = `confluence`. This is the default mode in all presets.
 
+### ⚖️ Max Unhedged — Absolute Gap Guard
+
+The L/S Ratio Guard above answers one question: *is the proportion between my two legs healthy?* It does not answer a second, equally important question: *how much raw dollar exposure am I actually carrying unhedged?*
+
+These are not the same thing, and the difference matters more than it looks at first glance.
+
+**A ratio can be perfectly healthy while the absolute gap is enormous.** If your Target Ratio is 2.0 and your LONG is $200 against a $100 SHORT, the ratio guard is happy — and so should you be, $100 of unhedged exposure is manageable. But if both legs scale up proportionally over time — LONG grows to $20,000, SHORT to $10,000 — the ratio is still a perfect 2.0. The guard sees nothing wrong. You, on the other hand, are now carrying $10,000 of one-directional exposure, which is a very different risk than the one you signed up for.
+
+**Max Unhedged closes this gap in the design — literally.** Instead of watching the *proportion* between the two legs, it watches the *absolute dollar distance* between their notional values, measured in multiples of your Trading Limit so the guard scales naturally with your position sizing:
+
+```
+gap = |long_notional - short_notional|
+max_allowed_gap = Max Unhedged (TL) × your largest configured Trading Limit
+```
+
+You choose how the strategy responds once that gap is exceeded:
+
+| Mode | Behavior |
+|---|---|
+| `off` | Guard disabled entirely. No change from pre-v1.2.6 behavior. |
+| `block` | New entries and DCA on the **oversized** leg are paused until the gap comes back under the limit on its own. The undersized leg keeps trading normally. Nothing is opened automatically. |
+| `rebalance` | Same pause as `block`, **plus** the strategy actively opens gradual size on the **undersized** leg to bring the gap back down without waiting for market signals to line up. |
+
+**Example — Max Unhedged (TL): 3, Trading Limit: $200 (max allowed gap: $600):**
+- LONG $850, SHORT $700 → gap $150 → well within limits, both sides trade freely
+- LONG $1,900, SHORT $1,100 → gap $800 → over the limit → in `block`, new LONG entries pause; in `rebalance`, the strategy also opens SHORT size to close the gap
+
+**`block` vs `rebalance` is a philosophy choice, not a technical one.** `block` only ever reacts to what the market gives it — if no SHORT signal ever fires, the gap can stay open indefinitely, but every entry the strategy makes is still signal-driven. `rebalance` guarantees the gap gets closed, but to guarantee that, the corrective entries on the undersized leg **do not wait for a favorable signal** — they fire purely to satisfy the gap requirement. In a strong one-directional move, that can mean opening the undersized leg at a price that looks bad in isolation. This is the deliberate trade-off of choosing a hard gap ceiling over a signal-gated one — neither choice is wrong, they optimize for different things.
+
+**Hold Short or Long Exit if Unhedged** closes the other half of the loop. Without it, a normal exit (trailing stop, profit target, OrderFlow signal) on the *smaller* leg would fire freely — and since closing the smaller leg always widens the gap further, you could sail straight through your own limit at the exact moment you're trying to protect against it. With this enabled, that specific exit is held back if — and only if — closing it would push the gap back over your limit. It does not matter which leg is bigger; whichever leg is currently the deficient one gets this protection. Closing the **larger** leg is never restricted, since that always narrows the gap and remains your escape valve in every scenario. True emergency exits — liquidation risk, Kill Position, HCM Profit Target / Drawdown Stop / Cycle Age — always execute regardless of this setting; only the four "normal" exit paths are subject to the hold.
+
+A built-in safety cap limits how many corrective entries `rebalance` can fire before pausing for manual review, configurable via **Max Corrections Per Cycle** — it resets automatically once the gap comes back under control, so a wide but genuinely resolving gap is never left permanently capped.
+
+**Choosing a configuration for your situation:**
+
+- **"I just want a hard ceiling on directional risk, nothing automatic."** → `block`, with a generous TL multiple (4–6× your Trading Limit) so it only engages on genuine extremes rather than normal DCA breathing room. Leave Hold Exit **on** so exits can't blow through the ceiling you just set.
+- **"I want the book to stay close to neutral at all times, and I accept the entry-quality trade-off."** → `rebalance`, with a tighter TL multiple (2–3×). This is the closer-to-market-maker posture — understand that it will sometimes open the undersized leg into a move that hasn't shown any exhaustion yet.
+- **"I only care about the absolute gap, the proportional ratio doesn't matter to me."** → Turn **Target Ratio Enabled** off, keep Max Unhedged in whichever mode you prefer. The two guards are fully independent — disabling one doesn't touch the other.
+- **"My two legs run on very different Trading Limits (asymmetric capital across wallets)."** → The gap threshold always uses your *larger* configured Trading Limit as the unit, so you don't need to do this math yourself — just pick the TL multiple that matches how much absolute drift you're willing to tolerate in dollar terms.
+
 ### 🕐 Cycle Age Tracker
 
 Once **both** LONG and SHORT are simultaneously open, HCM starts a timer. This is the "cycle" — the period during which both sides of the hedge are active.
@@ -532,13 +574,17 @@ When both positions are flat, the timer resets to zero automatically.
 🎯 Target (USDT)         3.42 / $10.00 (+34%)     ← progress toward target
 🛑 Drawdown Stop         3.42 / -$20.00 (0%)       ← within limits
 ⚖️ L/S Ratio             1.87 (target 2.00) ✅     ← within tolerance
+⚖️ Unhedged              0.42 / 3.0 TL             ← gap well under the limit
 🕐 Cycle Age             4.2h / 48.0h              ← both sides open for 4.2h
 ```
 
 When a side is blocked:
 ```text
-⚖️ L/S Ratio    2.71 (target 2.00) — LONG blocked   ← ratio too high
+⚖️ L/S Ratio    2.71 (target 2.00) — LONG blocked        ← ratio too high
+⚖️ Unhedged     3.85 / 3.0 TL (short light) ⚠️            ← gap over the limit, SHORT is the deficient side
 ```
+
+With **Target Ratio Enabled** off, the ratio tile shows `OFF` instead of a misleading number — it's not being evaluated, so nothing is being blocked by it.
 
 ---
 
@@ -657,7 +703,7 @@ For most hedge use cases, `long` with Confluence provides stable directional con
 
 ### Native Exchange Telemetry
 
-Wick Magic Hedge reads raw WebSocket data from Bitget, Bybit, and AsterDex. It knows your exact **Account Margin Usage**, **Unrealized PnL**, and **accumulated funding fees** for both LONG and SHORT positions directly from the exchange adapters. What you see in the sidebar is your true net profitability — not guessed math.
+Wick Magic Hedge reads raw WebSocket data from Bitget, Bybit, AsterDex, and Hyperliquid. It knows your exact **Account Margin Usage**, **Unrealized PnL**, and **accumulated funding fees** for both LONG and SHORT positions directly from the exchange adapters. What you see in the sidebar is your true net profitability — not guessed math.
 
 ### Compound Profits
 
@@ -691,7 +737,7 @@ Instead of guessing fixed percentage drops for DCA (**Re-Entry DCA Spread (%)**)
 - High volatility? DCA spread widens automatically to catch deeper wicks.
 - Low volatility? Spread tightens to keep accumulating in a tight range.
 
-For hedge mode, this applies to the LONG DCA (price dropping against the long). The SHORT DCA uses the simple **DCA Drop (%)** from **DCA & Re-Entry Settings** and scales by DCA count.
+For hedge mode, this applies to the LONG DCA in Classic TA mode — when **Use Orderflow** is enabled, LONG re-entries switch entirely to the OrderFlow rebuy engine and this classic DCA ladder goes fully inactive for the LONG side (see the note in Section 23 for the SHORT-side exception).
 
 Enable via **Re-Entry DCA: Auto Spread**. Map it to the `long` timeframe to ensure your DCA net is cast at realistic volatility extremes for the pair's 4h structure.
 
@@ -962,10 +1008,15 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | **Profit Target (USDT)** | `0` | Close both LONG and SHORT when combined uPnL reaches this value. 0 = disabled. Takes priority over % target. |
 | **Profit Target (% wallet)** | `0` | Close both sides when combined uPnL reaches X% of wallet balance. 0 = disabled. Only used when USD target is 0. |
 | **Drawdown Stop (USDT)** | `0` | Close both sides when combined uPnL falls below -$X. 0 = disabled. |
+| **Target Ratio Enabled** | `true` | Turns the L/S Ratio Guard on or off. When disabled, new entries are never blocked by ratio — pairs with the row below if you only want the absolute-gap guard active. |
 | **Target Long/Short Ratio** | `2.0` | Target ratio of LONG notional to SHORT notional. 2.0 = LONG is 2× SHORT. Options: 0.5–3.0. |
 | **Ratio Tolerance** | `0.5` | How far the actual ratio can deviate from target before blocking entries. ±0.5 absolute. Options: 0.2–1.0. |
 | **Rebalance TL Multiplier** | `1.5` | When ratio imbalance detected, the under-exposed side uses this multiplier on its Trade Size. Options: 1.0–3.0. |
 | **Dynamic Ratio (Confluence)** | `false` | Adjust target ratio dynamically based on confluence scores. Bullish bias: ×1.3. Bearish: ×0.7. Requires Institutional Trend Engine = confluence. |
+| **Max Unhedged Mode** | `off` | `off` disables the guard. `block` pauses entries/DCA on the oversized leg once the absolute gap exceeds the limit. `rebalance` also opens gradual size on the undersized leg to close the gap. See Section 16 for the full explanation and configuration examples. |
+| **Max Unhedged (TL)** | `5` | Maximum allowed gap between LONG and SHORT notional, expressed in multiples of your largest configured Trading Limit. Only used when Max Unhedged Mode is not `off`. |
+| **Hold Short or Long Exit if Unhedged** | `true` | Holds back a normal exit (trailing stop, profit target, OrderFlow signal) on whichever leg is currently deficient, if closing it would push the gap over your limit. Never restricts closing the larger leg. Emergency exits are always exempt. |
+| **Max Corrections Per Cycle** | `10` | Safety cap on how many corrective orders Rebalance mode can fire in a single hedge cycle. Resets automatically once the gap drops back under control. Raise it if your gaps tend to run wide. |
 | **Max Cycle Hours** | `0` | Show sidebar warning when the current hedge cycle (both sides open) has run longer than this. 0 = disabled. |
 | **Force Close on Max Age** | `false` | When enabled and Max Cycle Hours exceeded, force-close both sides and restart. When disabled, show warning only. |
 
@@ -1056,12 +1107,18 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 
 ### DCA & Re-Entry Settings (SHORT Management)
 
-> The following settings from this section apply to the SHORT position management:
+> **This is the one place LONG and SHORT genuinely behave differently, and it's worth reading carefully.**
+>
+> On the LONG side, **Use Orderflow** is a hard switch: when it's on, the Classic TA DCA ladder (this section) goes fully inactive and every re-entry runs through the OrderFlow rebuy engine instead — imbalance signal, S/R zone gating, **Max Re-Entries per S/R Level** (see Section 5), no scaling into a worse average.
+>
+> On the SHORT side, this ladder is **not** gated by **Use Orderflow** — it keeps running underneath the OrderFlow rebuy engine, not instead of it. In OrderFlow mode, a SHORT re-entry needs to clear *both* systems: the OrderFlow signal/zone gate, and this ladder's own drop-percent and trade-count limits. In Classic mode, this ladder is the only gate. Either way, a SHORT re-entry only ever fires **above** its own last entry price — it never adds into a price that would improve its average, in either mode.
+>
+> The settings below govern that ladder in both modes:
 
 | Parameter | Default | Description |
 |---|---|---|
-| **DCA Drop (%)** | `1` | Price must rise X% against SHORT before SHORT DCA fires. Range: 0.1–5%. |
-| **Max DCA Trades** | `2` | Maximum SHORT DCA re-entries. Range: 0–10. |
+| **DCA Drop (%)** | `1` | Price must rise X% against SHORT since its last entry before this ladder allows another SHORT re-entry. Range: 0.1–5%. |
+| **Max DCA Trades** | `2` | Maximum re-entries this ladder allows per SHORT cycle. Range: 0–10. Runs independently of, and in addition to, **Max Re-Entries per S/R Level** when OrderFlow is on. |
 
 ### Funding
 
@@ -1216,7 +1273,8 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 | **💹 Combined uPnL** | Sum of LONG + SHORT unrealized PnL |
 | **🎯 Target (USDT)** | HCM profit target progress: current / target (%) |
 | **🛑 Drawdown Stop** | HCM drawdown progress: current / limit (%) |
-| **⚖️ L/S Ratio** | Live LONG/SHORT notional ratio vs target. Blocked sides shown. |
+| **⚖️ L/S Ratio** | Live LONG/SHORT notional ratio vs target. Blocked sides shown. Shows `OFF` when Target Ratio Enabled is off. |
+| **⚖️ Unhedged** | Absolute LONG/SHORT notional gap vs your limit, in Trading Limits. Only shown when Max Unhedged Mode is not `off`. |
 | **🕐 Cycle Age** | Time both sides have been simultaneously open / max hours |
 | **📊 ATR Strength** | Regime classification: DEAD / WEAK / AVERAGE / STRONG / REKT + multiplier |
 | **📉 ROC Filter** | ROC parameters display when enabled |
@@ -1268,6 +1326,10 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 **Enable `Dynamic Ratio (Confluence)` once the confluence engine is stable on your pair.** When confidence is high in one direction, allowing that side to run 1.3× heavier than the neutral ratio is where hedge mode generates its best results. But enable it only after you've seen the confluence scores stabilize — in the first 24 hours on a new pair, confluence can be noisy as the indicators warm up.
 
 **Watch `⚖️ L/S Ratio` in the sidebar daily.** If one side is consistently blocked by the ratio guard, it means the strategy is creating a directional bias you may not have intended. Reduce the **Trade Size Per Entry** on the dominant side, or increase the target ratio, or enable **Dynamic Ratio** to let the market bias drive the allocation.
+
+**Start Max Unhedged in `block`, not `rebalance`, the first time you enable it on a pair.** `block` shows you exactly how wide your gap gets under real trading conditions without the strategy taking any independent action — watch the `⚖️ Unhedged` tile for a few days, get a feel for your pair's natural gap range, then switch to `rebalance` once you know what TL multiple actually reflects an extreme for that pair, not a guess.
+
+**A wide Max Unhedged setting on a pair that just went through a sharp one-directional move is a signal to review, not necessarily to tighten.** A hedge cycle can sit far outside your gap comfort zone for a while after a strong trend simply because the smaller leg hasn't found a valid entry signal yet — that's `block` mode doing exactly what it's supposed to do. Switching to `rebalance` mid-crisis forces an entry on the deficient leg regardless of signal quality, which is a deliberate trade you should make on purpose, not stumble into.
 
 **Kill Position is a hedge-wide stop, not a side-specific one.** When it fires, both sides close. If you configure Kill Position Loss (USD) as a tight stop (e.g. -$20), you may trigger it on normal LONG fluctuations even while the SHORT is profitable. Either use ATR mode (which scales with actual volatility), or set the USD threshold wide enough that it only catches true disasters — not normal DCA drawdown on the LONG side.
 
