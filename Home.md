@@ -207,7 +207,7 @@ Three more settings make the exit calmer and harder to trigger by noise:
 
 Markets fake moves to liquidate high-leverage traders. A **bull trap** is a sharp push upward that quickly reverses. A **bear trap** is a sudden drop that quickly bounces back.
 
-Wick Magic cross-checks the order book shape against the actual tape. If the book is showing one direction but real executed trades contradict it, the entry is blocked before you get caught in the fake move.
+Wick Magic cross-checks the order book shape against the actual tape. If the book is showing one direction but real executed trades contradict it, the entry and the re-buy are blocked before you get caught in the fake move: LONG positions skip bull traps, SHORT positions skip bear traps.
 
 You'll see `🪤 Trap guard: CLEAR` or `🐻 Bear trap` / `🐂 Bull trap` live in the sidebar.
 
