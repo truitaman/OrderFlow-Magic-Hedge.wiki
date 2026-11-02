@@ -2,7 +2,53 @@
 **Hold both sides of the market simultaneously. Let HCM decide when the combined trade is done.**
 *Simultaneous LONG + SHORT. Combined PnL control. Live ratio balancing. OrderFlow or Classic TA — bidirectionally.*
 
-> 📘 This wiki covers **Wick Magic Hedge v1.3.2**. New since v1.2.0: Trend-Aware Core Hedge, Favorable Scale-In on both legs, dYdX v4 as a hedge exchange, True Cost tracking per leg, and more. See [Section 30 — Version History](#-30-version-history) for the full list.
+> 📘 This wiki covers **Wick Magic Hedge v1.3.16**. See [What's New in v1.3.16](#-whats-new-in-v1316) below, and [Section 30 — Version History](#-30-version-history) for older releases.
+
+---
+
+## 🆕 What's New in v1.3.16
+
+*Everything below is new since v1.3.2, and included in the current build.*
+
+**🆕 New in v1.3.16**
+* **[Compound Profits grows with your capital](#compound-profits)** — the Trade Size now grows in proportion to the profit made versus your Total Capital, the same on entries and DCA, instead of adding the full offset to every order.
+* **[Win Streak Trading Limit](#-win-streak-trading-limit-experimental)** *(experimental)* — each winning cycle raises the next entry of that leg; the first DCA or a losing close sends it back to base.
+* **[Partial Close Auto Distance](#-partial-close-auto-distance-experimental)** *(experimental)* — the partial close target follows volatility like the DCA Auto Spread, on both legs.
+* **SHORT exits on Bitget and Bybit** — on USD-based exchanges the SHORT could reach its trailing take-profit and then skip the close. The SHORT size is now tracked correctly on every exchange, and existing positions are corrected on the first run.
+* **Smart Rebalance after an emergency SHORT close** — after a forced SHORT close (Liquidation Guard, Kill Position, HCM close-all), Max Unhedged goes back to the normal correction until the SHORT re-enters, so the LONG is not left unhedged through a pullback.
+* **True Cost on the SHORT pair sidebar** — the SHORT pair now shows its own `🧾 True Cost` and `💵 True uPnL` tiles, and its Min Profit price uses the True Cost like the Target Exit.
+* **Clearer logs** — every SHORT close writes its reason, the SHORT scale-in log no longer looks like scale-in is off, and an S/R zone change is logged once instead of every tick.
+
+**Also in v1.3.15**
+
+**⚖️ Hedge management**
+* **[HCM Smart Rebalance](#-hcm-smart-rebalance-experimental)** *(experimental)* — with Max Unhedged in `rebalance`, the light leg rebalances with its own normal entries, made bigger by the Rebalance TL Multiplier, instead of market orders. A leg that closed on its own exit waits for its next natural entry instead of being reopened at once.
+* **[HCM Rebalance Waits For Signal](#-hcm-rebalance-waits-for-signal-experimental)** *(experimental)* — Max Unhedged corrections wait for the light leg's own entry conditions (orderflow with tape and trap confirmation, Smart S/R, Confluence Entry Gate), and the SHORT never reopens below its last order. No more shorting the exact bottom right after a LONG DCA.
+
+**🎯 Entries & exits**
+* **[Confluence Entry Gate](#-confluence-entry-gate-experimental)** *(experimental)* — each leg only opens a fresh position when the Confluence Score backs its own side.
+* **Higher-timeframe break confirmation** — Smart S/R Bias confirms the break of a 4h or daily level with candles of that same timeframe.
+* **[S/R Direction Exit upgrades](#-sr-direction-exit)** — Loss Mode (price or margin) on both legs, Max Position up to 10×, Min Hold now 10 candles by default (up to 20), optional Confluence Confirmation, and safer handling of levels that act as both support and resistance.
+* **SHORT partial parity** — the SHORT partial close now behaves exactly like the LONG: same OrderFlow logic, per-fill slices, minimum profit checked on the slice and at the real exit price. In Classic TA it waits for a closed green Heikin Ashi candle.
+* **SHORT trailing parity** — an armed SHORT trail resets when price crosses back above entry, and re-arms cleanly once the SHORT is in profit again.
+* **Partials with a small Trade Size** sell the smallest valid amount instead of getting stuck just under the exchange minimum.
+
+**🛡️ Protection**
+* **Kill Position trailing is now reliable on long-running positions** — the trail arms only once the open profit really reaches the activation level, then stays armed until the position closes.
+* **Circuit Breaker** counts every real close, including Liquidation Guard closes.
+* **Restart & desync safety** — no DCA, rebuy or Scale-In on the candle right after a restart, no new entry on top of a filled order Gunbot cannot see yet, and no entries while candles are frozen.
+
+**📈 Position management**
+* **[True Cost per leg everywhere](#-true-cost-basis--per-leg)** — Target Exit, trailing, re-entries and the DCA ladder of each leg follow its True Cost. It lives in the pair state (never in `config.js`), and the SHORT's TCB line is also drawn on the SHORT chart.
+* **[Scale-In](#-scale-in--both-legs)** — clearer editor labels, **Auto Distance** and **Allow While Underwater** on both legs, and labels that show `waiting profit` until an add can really fire.
+* **Compound Profits rebuilt** — stored in the pair state, SHORT cycles counted correctly, reset when switched off.
+* **Min Notional** — with Compound on, a compounded size below the minimum is raised to it instead of blocked. It is also the minimum for closes, partials and dust. A full close is never blocked by the exchange minimum.
+
+**🌐 Exchanges, editor & chart**
+* **Hedge Exchange** is filled from the pair's exchange when missing.
+* **Fixes:** partials on AsterDex, AsterDex Multi-Assets capital, Bybit order ids, Binance public tape when the core returns an API-key error, and order-reject detection on Hyperliquid and Bitget.
+* **New editor tabs:** ATR Strength and ROC Momentum in one **Protections** tab, Alternative.me, CoinMarketCap and Mimix in one **Fear & Greed** tab.
+* **[Chart lines](#-chart-lines)** — the Futures line layout on both charts, white labels on every line, Kill Stop and Kill Trail lines, Target Exit and TCB lines.
 
 ---
 
@@ -90,6 +136,8 @@ Wick Magic Hedge calculates this as an **imbalance score** from -1 (pure selling
 
 The order book shows *pending* orders. The PTH shows orders that have *already executed* — real trades from the last 90 seconds. Wick Magic cross-checks order book imbalances with real executed volume. If the book looks bullish but the tape shows aggressive sellers, the entry is blocked.
 
+> **Binance tape note:** if Gunbot's core returns an API-key error when the strategy asks for public trades, Wick Magic reads the same public tape from Binance's public feed instead, so tape confirmation keeps working.
+
 ### 🔄 True Bidirectional Logic — One Calibration for Both Sides
 
 The key difference from a unidirectional bot: **one GA calibration serves both Long and Short entries**. The same trained buy/sell thresholds gate both sides. The bot does not need separate training for each direction — it uses the absolute imbalance score and applies it in the appropriate direction based on the current master tick.
@@ -161,13 +209,15 @@ Standard S/R Confluence gates *whether* to enter near a zone. **Enable Smart S/R
 | Below a resistance zone | Resistance | **SHORT only** | LONG entries blocked |
 | Above a resistance zone (confirmed break) | Resistance → Support | **LONG only** | SHORT entries blocked |
 
-**Weighted Multi-Level Analysis**
+**Multi-Level Analysis**
 
-Smart S/R Bias evaluates **all levels within proximity** and each one casts a weighted vote. Daily and confluent zones naturally dominate over minor period levels. The system also detects **contested zones** where long and short votes are roughly equal, and blocks entries in both directions until the picture clears.
+Smart S/R Bias looks at **all levels within proximity** and builds a consensus from them, instead of trusting only the closest one. Major structural zones carry more authority than minor intraday levels. When nearby zones clearly disagree, the zone is treated as **contested** and entries are blocked in both directions until the picture clears.
 
 **Break Confirmation**
 
 A price crossing a zone is **not enough** to flip bias. The bot waits until **Break Confirmation Candles** have fully closed on the other side before considering the break confirmed. This prevents trading false breakouts.
+
+**Each level confirms on its own timeframe (v1.3.15).** A break of a 4h level is confirmed with 4h candles, a break of a daily level with daily candles. Before, a few 5-minute closes under a 4h support could turn it into resistance and allow a SHORT right on the floor. If the candles for that timeframe are not available yet, the break simply counts as not confirmed.
 
 **Rules applied to new entries only.** Rebuys and DCA into an existing position are never affected by Smart S/R Bias.
 
@@ -175,11 +225,20 @@ A price crossing a zone is **not enough** to flip bias. The bot waits until **Br
 
 If the market structure shifts after you enter, **S/R Direction Exit** provides an early escape. When enabled, it monitors open positions against the live S/R bias and closes early if three conditions align:
 
-1. **Wrong side detected** — weighted S/R bias says LONG but you're SHORT (or vice versa).
+1. **Wrong side detected** — the S/R bias says LONG but you're SHORT (or vice versa).
 2. **Imbalance confirms the reversal** — live OrderFlow has flipped in the direction of the S/R bias.
-3. **Position is small** — only fires for positions up to **Direction Exit Max Position (×)** times a single trade's margin.
+3. **Position is small** — only fires for positions up to **Direction Exit Max Position (×)** times a single trade's margin (range 1–10). To keep it active after several DCAs, set it to 1 + the number of DCAs you allow, plus 1 of headroom (e.g. 6 DCAs → 8).
 
-The exit allows a configurable loss defined by **Direction Exit Max Loss (%)**. Default is 2% ROE — enough to escape most wrong-side entries within the first few candles of the reversal.
+The exit allows a configurable loss defined by **Direction Exit Max Loss (%)**, default `2`. **Direction Exit Loss Mode** decides how that loss is measured, on both legs:
+
+| Mode | Meaning |
+|---|---|
+| `price` (default) | Percentage of **price change** from the entry. Independent of leverage. |
+| `margin` | Percentage of the **margin committed**. The real risk on the position, scaled by your leverage. |
+
+Example with 5x leverage: a -2% price move is a -10% margin loss. In `margin` mode, a limit of 2 triggers at a -0.4% price move, in `price` mode it waits for -2%.
+
+**Levels that are both support and resistance** only count toward an exit once the closes of the exit timeframe confirm on which side price really is. Until then they stay neutral. Entries are unchanged.
 
 **Off by default.** In hedge mode specifically, this can close your SHORT leg the moment S/R bias flips toward LONG (or vice versa) — which is exactly what a directional bot wants, but may fight your hedge ratio if you're relying on both legs staying open. Leave it OFF unless you understand how an early one-sided close interacts with your HCM ratio guard and Dynamic Ratio settings.
 
@@ -193,13 +252,14 @@ The exit allows a configurable loss defined by **Direction Exit Max Loss (%)**. 
 
 Applies identically to both the LONG master and the SHORT slave. If the requested timeframe doesn't have enough data yet (e.g. a new pair with no daily history), the exit simply doesn't evaluate that tick — it never silently falls back to `all` and fires on the wrong timeframe.
 
-Three more settings make the exit calmer and harder to trigger by noise:
+Four more settings make the exit calmer and harder to trigger by noise:
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Direction Exit Min Hold (candles)** | `2` | The position must be open for at least this many candles of the main period before the exit may close it. `0` turns the wait off. |
+| **Direction Exit Min Hold (candles)** | `10` | The position must be open for at least this many candles of the main period before the exit may close it (range 0–20, `0` turns the wait off). The LONG is measured from its entry fill, the SHORT from its last own order. |
 | **Direction Exit Imbalance Mode** | `threshold` | `threshold`: the order book imbalance must cross the calibrated OrderFlow threshold against your position. `sign`: any imbalance against the position counts, which is much more sensitive. |
 | **Direction Exit Strict Timeframe** | `on` | With Timeframe `long` or `daily`, ignores levels that were merged with a short-term level, so only genuine higher-timeframe structure can trigger the exit. |
+| **Direction Exit Confluence Confirmation** | `off` | Extra confirmation before closing: the Confluence Score must also agree that the trend has turned against the position (it uses **Confluence Min Score**). Works with any Institutional Trend engine. |
 
 ---
 
@@ -302,14 +362,14 @@ This works alongside the Volatility Percentile Gate and the two multipliers stac
 
 The classifier is your own setting: switching presets never turns it on or off. It is recommended ON for hedge mode. With the `rapid` Entry Filter Profile (used by `hedge_scalp_aggressive`) it is bypassed on new entries (see Section 31).
 
-**How to activate:** Enable **ATR Strength Classifier** in the Orderflow settings section.
+**How to activate:** Enable **ATR Strength Classifier** in the **Protections** tab of the editor.
 
 ### Sidebar
 
 ```text
 📊 ATR Strength    📈 AVERAGE ×1.00    ← Healthy conditions. Normal trading.
-📊 ATR Strength    🔥 REKT ×1.25       ← Extreme volatility. Thresholds raised.
-📊 ATR Strength    💀 DEAD ×1.15       ← Market compressed. Slight selectivity.
+📊 ATR Strength    🔥 REKT ×1.xx       ← Extreme volatility. Thresholds raised.
+📊 ATR Strength    💀 DEAD ×1.xx       ← Market compressed. Slight selectivity.
 ```
 
 ---
@@ -324,7 +384,7 @@ This only applies to **new position entries** — DCA into an existing position 
 
 The filter is your own setting: switching presets never turns it on or off. It is recommended ON for hedge mode. With the `rapid` Entry Filter Profile (used by `hedge_scalp_aggressive`) it is bypassed on new entries.
 
-**How to activate:** Enable **ROC Momentum Filter** in the Orderflow settings section.
+**How to activate:** Enable **ROC Momentum Filter** in the **Protections** tab of the editor.
 
 ### Auto-Override on Confluence Trend
 
@@ -369,6 +429,8 @@ If BTC's current ATR is $200 and your LONG position is 0.01 BTC:
 - Trail distance = 1.4 × $200 × 0.01 = **$2.80** from peak uPnL
 - Take profit = 3.0 × $200 × 0.01 = **+$6.00**
 
+The ATR used is the one of the pair's own main candle period, and the same value drives the engine, the chart lines and the sidebar, so they always show the same level.
+
 **Mode 1: Hard Stop (Kill Position Loss (USD))**
 
 If unrealized PnL drops to or below the negative of **Kill Position Loss (USD)**, both positions close at market immediately.
@@ -382,6 +444,8 @@ The trail never arms before uPnL has reached at least the trail distance. This i
 - **KP ATR Trail Activation Multiplier** — ATR mode. The trail only arms once uPnL reaches this × ATR × position_qty.
 
 **Example:** activation $5 and trail distance $3 → the earliest possible trail exit is at +$2. With activation `0` and trail distance $3, the trail arms at +$3 and the earliest exit is at $0 or better. The chart line and the sidebar tile follow the same rule.
+
+**v1.3.15:** the trail arms only when the **current** open profit reaches the activation level, and once armed it stays armed until the position closes. On positions that stay open for hours it can no longer arm late, with the trade already in loss, and close it right away.
 
 **Mode 3: Flat Take Profit (Kill Position Take Profit (USD))**
 
@@ -399,9 +463,11 @@ All three modes are independent and combinable.
 🔪 Kill Position    OFF
 ```
 
+**Chart:** while a position is open, the chart shows a `🔪 Kill Stop` line (with `[ATR]` in ATR mode) and a `🔪 Trail` line once the trailing kill is armed. See [Chart Lines](#-chart-lines).
+
 ### Circuit Breaker — Daily Loss Protection
 
-Accumulates realized PnL across all closes and Kill Position exits during the day. If daily losses exceed **Circuit Breaker — Max Daily Loss %** of **Total Capital**, all new entries — both OrderFlow and TA, both LONG and SHORT — are blocked until UTC midnight.
+Accumulates the real realized PnL of every close during the day: full and partial closes, Kill Position and Liquidation Guard closes. The daily reset at UTC midnight happens before any emergency exit of the new day is counted. If daily losses exceed **Circuit Breaker — Max Daily Loss %** of **Total Capital**, all new entries — both OrderFlow and TA, both LONG and SHORT — are blocked until UTC midnight.
 
 **Example:**
 ```text
@@ -553,8 +619,8 @@ The sidebar shows the live ratio, the target, and which side (if any) is current
 
 When **Dynamic Ratio (Trend-Aware)** is enabled, the target ratio shifts automatically with the active trend engine:
 
-- **Bullish bias confirmed** → target ratio ×1.3 (allows LONG to run larger relative to SHORT)
-- **Bearish bias confirmed** → target ratio ×0.7 (compresses the LONG side, lets SHORT grow)
+- **Bullish bias confirmed** → the target ratio is raised (the LONG may run larger relative to the SHORT)
+- **Bearish bias confirmed** → the target ratio is lowered (the LONG side is compressed, the SHORT gets room)
 
 This means the strategy leans into directional conviction rather than enforcing a rigid 2:1 at all times. On a strongly bullish day, the L/S guard allows a heavier long bias without triggering the block. On a confirmed bearish day, the short side is allowed more room to scale.
 
@@ -587,7 +653,7 @@ You choose how the strategy responds once that gap is exceeded:
 - LONG $850, SHORT $700 → gap $150 → well within limits, both sides trade freely
 - LONG $1,900, SHORT $1,100 → gap $800 → over the limit → in `block`, new LONG entries pause; in `rebalance`, the strategy also opens SHORT size to close the gap
 
-**`block` vs `rebalance` is a philosophy choice, not a technical one.** `block` only ever reacts to what the market gives it — if no SHORT signal ever fires, the gap can stay open indefinitely, but every entry the strategy makes is still signal-driven. `rebalance` guarantees the gap gets closed, but to guarantee that, the corrective entries on the undersized leg **do not wait for a favorable signal** — they fire purely to satisfy the gap requirement. In a strong one-directional move, that can mean opening the undersized leg at a price that looks bad in isolation. This is the deliberate trade-off of choosing a hard gap ceiling over a signal-gated one — neither choice is wrong, they optimize for different things.
+**`block` vs `rebalance` is a philosophy choice, not a technical one.** `block` only ever reacts to what the market gives it — if no SHORT signal ever fires, the gap can stay open indefinitely, but every entry the strategy makes is still signal-driven. `rebalance` guarantees the gap gets closed, but to guarantee that, the corrective entries on the undersized leg **do not wait for a favorable signal** — they fire purely to satisfy the gap requirement (unless you turn on the experimental **HCM Rebalance Waits For Signal** or **HCM Smart Rebalance**, below). In a strong one-directional move, that can mean opening the undersized leg at a price that looks bad in isolation. This is the deliberate trade-off of choosing a hard gap ceiling over a signal-gated one — neither choice is wrong, they optimize for different things.
 
 **Hold Short or Long Exit if Unhedged** closes the other half of the loop. Without it, a normal exit (trailing stop, profit target, OrderFlow signal) on the *smaller* leg would fire freely — and since closing the smaller leg always widens the gap further, you could sail straight through your own limit at the exact moment you're trying to protect against it. With this enabled, that specific exit is held back if — and only if — closing it would push the gap back over your limit. It does not matter which leg is bigger; whichever leg is currently the deficient one gets this protection. Closing the **larger** leg is never restricted, since that always narrows the gap and remains your escape valve in every scenario. True emergency exits — liquidation risk, Kill Position, HCM Profit Target / Drawdown Stop / Cycle Age — always execute regardless of this setting; only the four "normal" exit paths are subject to the hold.
 
@@ -596,6 +662,33 @@ A built-in safety cap limits how many corrective entries `rebalance` can fire be
 **Unhedged Correction Cooldown (sec)** sets the minimum wait between two corrective orders (default `90`). It is one shared clock for both legs, measured in real time and independent of your candle period, so `rebalance` never fires a burst of orders in a few seconds.
 
 Corrective orders still respect your capital limits. If a correction is needed but cannot be placed (for example because the SHORT has reached its **Short Capital (USD)** limit), the tile shows `⚠️ CANNOT HEDGE` so you know the gap is waiting on you.
+
+### 🚦 HCM Rebalance Waits For Signal (Experimental)
+
+*Rebalance without shorting the exact bottom.*
+
+In plain `rebalance` mode the correction on the light leg opens at market as soon as the gap is too big. Right after a LONG DCA at the low, that can mean opening the SHORT right on that low. **HCM Rebalance Waits For Signal** (in the *Experimental & Logging* tab, off by default) makes the correction wait for the same conditions as a normal entry of that leg:
+
+* the OrderFlow signal of that side, with **tape and trap confirmation** (or the Heikin Ashi candle in Classic TA);
+* **Smart S/R Bias** and the **Confluence Entry Gate**, if you have them on.
+
+The SHORT is **never reopened below its last SHORT order**. While the correction waits, the heavy side stays blocked as usual. Requires Max Unhedged Mode = `rebalance`.
+
+### 🧠 HCM Smart Rebalance (Experimental)
+
+*Let the light leg catch up with its own entries, not with market orders.*
+
+**HCM Smart Rebalance** (in the *Experimental & Logging* tab, off by default) changes how `rebalance` closes the gap:
+
+* The light leg rebalances with **its own normal entries**, made bigger by the **Rebalance TL Multiplier**, instead of corrective market orders.
+* When a leg closes **on its own exit** (for example a SHORT that just took profit at the end of a move), it is **not reopened right away** just to cover the gap. It comes back with its next natural entry, made bigger by the Rebalance TL Multiplier.
+* A market correction is kept only as a **safety net for very large gaps**, and it also waits for the entry signal.
+
+**After an emergency SHORT close** (Liquidation Guard, Kill Position, HCM close-all), the smart behavior is paused: Max Unhedged goes back to the normal correction until the SHORT re-enters, still waiting for the signal if **HCM Rebalance Waits For Signal** is on. A SHORT closed by its own normal exit keeps the smart behavior.
+
+Requires Max Unhedged Mode = `rebalance`. Combine it with **HCM Rebalance Waits For Signal** for the calmest behavior.
+
+> ⚠️ Both features are experimental. With them on, the gap can stay open longer, because the light leg waits for a real entry instead of opening at any price. Keep **Max Unhedged (TL)** and your capital limits set with that in mind.
 
 **Choosing a configuration for your situation:**
 
@@ -680,6 +773,7 @@ The SHORT enters when **all** of the following conditions align:
 4. **HCM SHORT block is clear** — neither the L/S ratio guard nor Max Unhedged is blocking short entries
 5. **Safety guards are clear** — Short Capital (USD), Funding Rate Guard and Open Interest Guard all allow the entry
 6. In OrderFlow mode: **bearish imbalance** (below the calibrated sell threshold)
+7. If **Confluence Entry Gate** is on: the **bear** Confluence Score backs the SHORT (see Section 18)
 
 When these align, the master opens the SHORT at market for **Short Trade Size Per Entry** USD notional.
 
@@ -697,6 +791,8 @@ When the SHORT position is open and price moves **against** it (price rises), th
 
 **Classic TA mode — fixed ladder.** In Classic TA mode the SHORT uses a fixed ladder: each new re-entry needs price to have risen **DCA Drop (%)** × (re-entries so far + 1) above the SHORT entry, up to **Max DCA Trades** times. The ladder never adds while the trailing stop is active.
 
+**The ladder keeps working after bounces.** A re-entry is allowed as long as the leg is still losing against its average entry, or against its **True Cost** when below-entry partials are on, so the DCA does not freeze after a small bounce or after partials.
+
 ### Re-Entry Reference
 
 **Re-Entry Reference** decides which price the next re-entry measures its distance from. It applies to both legs identically:
@@ -706,18 +802,21 @@ When the SHORT position is open and price moves **against** it (price rises), th
 | `auto` *(default)* | If a partial close happened this cycle, the partial close price. Otherwise the last entry. This stops the strategy from adding back into a position right after it took profit off it. |
 | `last_entry` | Always the last open or DCA fill, ignoring any partial close. |
 
-### 🚀 Favorable Scale-In — Both Legs
+### 🚀 Scale-In — Both Legs
 
 *DCA adds to a loser to improve your average. Scale-In adds to a winner to ride the trend.*
 
-Off by default. With **Enable Favorable Scale-In** on, either leg can add to a position that is **already in profit**, inside a controlled window:
+Off by default. With **Enable Scale-In** on, either leg can add to a position that is **already in profit**, inside a controlled window:
 
 - Adds fire only while profit is **positive but below the trailing arm point** (Minimum Profit to Exit plus fees). Once the trail arms, the window closes and no more adds fire for the rest of that cycle.
 - **Scale-In Max Adds** caps the adds per cycle, **per leg** (LONG and SHORT are counted separately). Default `3`, and `0` means unlimited, with your capital limit as the only brake. The count resets when the cycle closes.
 - Each add uses one Trading Limit and still has to pass the capital, HCM unhedged, funding and Open Interest guards.
-- The LONG scales up at **Re-Entry Scale Spread (%)** above its last fill. The SHORT scales in at **Scale-In Distance (SHORT %)** below its last fill. Leave either at `0` to disable that leg on its own.
-- **Scale Only After Partial Close** (on by default) holds every add back until at least one partial close has happened. Switch it off to pyramid from the first profitable move.
-- **Scale-In: Allow While Underwater** (SHORT only, off by default) also allows SHORT adds on a favorable move while the SHORT is still net underwater overall, for example after adverse DCA extended it at a worse price. Scale-in and DCA trigger on opposite price moves, so they take turns rather than compete.
+- The LONG scales in at **Scale-In Distance (LONG %)** above its last entry, the SHORT at **Scale-In Distance (SHORT %)** below its last entry (or the last partial close, if more recent). Leave either at `0` to disable that leg on its own.
+- **Scale-In: Auto Distance** (both legs) replaces the fixed distances with an ATR-based distance on the timeframe you choose in **Scale-In: Auto Distance Timeframe**, scaled by **Re-Entry ATR Multiplier**. If ATR is not available yet, each leg falls back to its fixed distance.
+- **Scale-In Only After Partial Close** (on by default) holds every add back until that leg has made at least one partial close in the current cycle. Switch it off to pyramid from the first profitable move.
+- **Scale-In: Allow While Underwater** (both legs, off by default) also allows adds on a favorable bounce while the leg is still net underwater overall, for example after adverse DCA extended it at a worse price. Scale-in and DCA trigger on opposite price moves, so they take turns rather than compete.
+
+While price is at the trigger but the leg is not yet inside the profit window, the chart line, the `📈 Scale up` / `📉 Scale down` tile and the OF status show `waiting profit` instead of `IN ZONE`. The chart label also respects the Max Adds cap.
 
 > ⚠️ Every add made in profit worsens your average entry, especially on the SHORT. A sharp reversal after several adds hurts proportionally more. Raise the cap carefully.
 
@@ -729,6 +828,8 @@ The SHORT trailing stop works inversely to the LONG:
 - **Safety check:** The calculated stop level must be *below* the entry price before activating. At high leverage, ROE can trigger before the move is large enough to place a sensible stop — the guard prevents placing a stop that would lock in a loss.
 - **Tracking:** As price falls (profitable for SHORT), the trailing stop level *follows price down* — it can only decrease, never increase.
 - **Trigger:** If price bounces back above the stop level, the SHORT closes at market.
+- **Reset (v1.3.15):** if price crosses back above the SHORT entry while the trail is armed, the trail resets, exactly like the LONG does below its entry. It re-arms cleanly once the SHORT is back in profit, so a trail that can never close in profit no longer stays "active" on the chart and sidebar, and no longer pauses scale-ins.
+- **True Cost:** with below-entry partials on, the trail arms and resets against the leg's True Cost instead of the exchange entry (both legs).
 
 The trail distance adapts to volatility, using the same Elastic Trailing system as the LONG, and always stays between **Min Dynamic Trail (%)** and **Max Dynamic Trail (%)**.
 
@@ -746,16 +847,49 @@ With **Enable Partial Close** on, the SHORT can take partial profit exactly like
 
 **Allow Partial Close Below Entry** works on both legs. When it is on, a partial close may happen while the position as a whole is still underwater, as long as the specific fill being closed is individually profitable (a SHORT lot bought back below the price it was sold at). The exchange reports these partial closes as realized losses; this is normal.
 
+**SHORT partial parity (v1.3.15).** The SHORT partial close now behaves exactly like the LONG:
+- In OrderFlow mode it uses the same partial logic and the same per-fill slices as the LONG.
+- In Classic TA mode it waits for a **closed green** Heikin Ashi candle, the mirror of the LONG's red candle.
+- **Partial Close Min ROE (%)** is checked on the slice being sold (when below-entry partials are on) and always at the **real exit price**, so a partial whose target sits just above the entry is no longer silently skipped.
+- Partials also work between the exchange entry and the True Cost.
+- With a small Trade Size (equal or close to the exchange minimum), the partial sells the smallest amount that meets the minimum instead of getting stuck a few cents under it.
+
+While a partial target is reached but the strategy waits for the Heikin Ashi candle to turn, the `🌊 Partial SELL` tile shows `⏳ waiting HA red` (LONG) or `⏳ waiting HA green` (SHORT) instead of `READY`.
+
+### 📏 Partial Close Auto Distance (Experimental)
+
+DCA and Scale-In already space themselves with the market, but the partial close target is a fixed %, so on wide DCA steps a partial can close almost on top of the entry it sells.
+
+With **Partial Close: Auto Distance** on (in the *Experimental & Logging* tab, off by default), the partial close target **follows volatility** with the same settings as the DCA Auto Spread (**Re-Entry DCA: Auto Spread Timeframe** and **Re-Entry ATR Multiplier**), so each partial sits at a consistent distance from the entry it closes:
+
+- It is **never closer than Minimum Profit to Exit**, and exchange fees are always added on top.
+- It works on **both legs**, in every partial close mode.
+- The **Next Partial Close** tooltip (LONG and SHORT) shows the distance actually in use and where it comes from.
+- Requires **Enable Partial Close**.
+
 ### 🧾 True Cost Basis — Per Leg
 
-After a below-entry partial close, the exchange's average entry price no longer tells you what the remaining position really cost you. Wick Magic Hedge keeps a **True Cost** price for each leg, which is the real cost of what is still open. The final full close, the trailing stop and scale-in are measured against it, instead of against the exchange average.
+After a below-entry partial close, the exchange's average entry price no longer tells you what the remaining position really cost you. Wick Magic Hedge keeps a **True Cost** price for each leg, which is the real cost of what is still open.
+
+**What it drives (v1.3.15).** When a True Cost is tracked, each leg is managed against it, not against the exchange average:
+- the **Target Exit** (full close), its chart line and its sidebar tile;
+- the **trailing stop**, which only arms once the leg is really in profit against its True Cost;
+- **re-entries and the DCA ladder**, which keep recycling lots after partials and bounces;
+- the **Full Close active** reference on the SHORT tile.
+
+**How it is kept.**
+- It lives in the **pair state** and is **never written to `config.js`** (every config write used to restart the Gunbot core).
+- On a **first entry** it starts from the **exchange entry price**, so a stale value from an older cycle can never leak in. When the position grows, the new size is added at market price.
+- Right after a partial, a stale position update from the exchange is ignored, so the True Cost stays exactly where the partial left it. It also survives Gunbot's own state reverts and restarts.
 
 You can see it live:
-- **🧾 True Cost (LONG)** and **🧾 True Cost (SHORT)** tiles in the sidebar, with the difference from the exchange entry in %.
+- **🧾 True Cost (LONG)** and **🧾 True Cost (SHORT)** tiles in each leg's block, with the difference from the exchange entry in %.
 - **💵 True uPnL (LONG)** and **💵 True uPnL (SHORT)** tiles, with the profit or loss and ROE measured against the True Cost.
-- Dashed **🧾 TCB LONG** and **🧾 TCB SHORT** lines on the chart, next to the entry line.
+- Dashed **🧾 TCB LONG** and **🧾 TCB SHORT** lines on the LONG chart, and the **🧾 TCB SHORT** line on the SHORT pair's chart too.
 
-The tiles and lines only appear when the True Cost differs from the exchange entry by 0.05% or more. Both values are saved automatically for crash recovery (**True Cost Basis LONG / SHORT (auto)** in the editor). Leave them alone; the strategy maintains them.
+The tiles and lines only appear when the True Cost differs from the exchange entry by 0.05% or more.
+
+**Manual recovery override:** **True Cost Basis LONG (auto)** and **True Cost Basis SHORT (auto)** in the editor are only for emergencies. Leave them at `0`. Set one only if the pair state was lost in the middle of a cycle (both are set on the LONG pair). A value more than 15% away from the current entry is ignored, and it is used for one cycle only. Never copy it to other pairs.
 
 ### Stop After Full Close
 
@@ -763,7 +897,14 @@ The tiles and lines only appear when the True Cost differs from the exchange ent
 
 ### Close Pending Guard
 
-Bitget and Bybit websocket data can lag 30–60 seconds when confirming a position closure. Without protection, the trailing stop could re-activate on the next tick using stale position data. The close pending guard blocks re-activation for `2 × candle_period` after a close is sent, then clears automatically when the exchange confirms qty = 0.
+Bitget and Bybit websocket data can lag 30–60 seconds when confirming a position closure. Without protection, the trailing stop could re-activate on the next tick using stale position data. The close pending guard blocks re-activation for a short window after a close is sent, then clears automatically when the exchange confirms the position is flat.
+
+### Restart & Desync Safety
+
+- **No adds on the restart candle.** Right after a restart the order history may still be incomplete, so no DCA, rebuy or Scale-In is placed on that candle, on either leg. New entries without a position are not affected.
+- **No entry on top of an invisible fill.** If Gunbot stops receiving fills or candles (for example a dropped WebSocket), the strategy will not enter again on top of a filled order it cannot see yet, and it pauses entries while candles are frozen.
+- **Rejected orders are detected** on Hyperliquid (both legs, both wallets), Bitget and Binance Futures, so a rejected order is never recorded as a fill.
+- **Settings isolation.** If Gunbot's core hands a pair the settings of a neighbour pair, the strategy rebuilds the right settings from `config.js` before trading.
 
 ### What You See on the SHORT Chart
 
@@ -771,6 +912,7 @@ The SHORT pair shows its own sidebar (position, ROE, uPnL, trail stop, target ex
 - **S/R lines** copied from the LONG master's computed levels
 - **Trail stop line** drawn as a chart line when active
 - **🧾 TCB SHORT** line when the SHORT's True Cost differs from its exchange entry
+- The same Futures line layout as the LONG, with white label text on every line
 - All LONG-specific lines (entry zones, DCA targets, OF status) are **hidden** on the SHORT chart
 
 ---
@@ -823,11 +965,27 @@ For most hedge use cases, `long` with Confluence provides stable directional con
 | GUI Label | Default | Description |
 |---|---|---|
 | **Confluence Min Score** | `5` | Minimum confidence level required to commit to a direction. Higher = fewer direction flips, more selective. Range: 2–9. |
-| **Confluence: Use VWMA** | `false` | Enable an additional volume-weighted component in the scoring. Off by default. |
+| **Confluence: Use VWMA** | `true` | Enable an additional volume-weighted component in the scoring. |
 | **Confluence: HTF Weight** | `1.5` | How much the higher-timeframe bias dominates the score. Higher = HTF has more say. |
 | **Confluence: Fast EMA** | `9` | Fast EMA period. |
 | **Confluence: Slow EMA** | `21` | Slow EMA period. |
 | **Confluence: Trend EMA** | `55` | Macro EMA period. |
+
+### 🧭 Confluence Entry Gate (Experimental)
+
+Institutional Trend is a direction selector, not an entry gate. In hedge mode that means a leg can still open right after a bounce (a SHORT) or a rejection (a LONG), at the moment the trend read has gone neutral. **Confluence Entry Gate** (in the *Experimental & Logging* tab, off by default) closes that gap, **per leg**:
+
+* The **LONG** only opens a fresh position when the **bull** Confluence Score is at least **Confluence Min Score** and above the bear score.
+* The **SHORT** only opens a fresh position when the **bear** score is at least Confluence Min Score and above the bull score.
+* Rebuys and DCA are not affected.
+* It uses the Confluence settings above (EMAs, VWMA, HTF Weight, Min Score), and works with any Institutional Trend engine.
+* Result: fewer entries, higher quality.
+
+```text
+🧭 Confluence gate    OK (6.5/2.0)       ← own side has enough score and leads (bull/bear)
+🧭 Confluence gate    BLOCK (3.0/2.5)    ← not enough conviction, fresh entry held back
+🧭 Confluence gate    warming            ← not enough candles yet
+```
 
 ---
 
@@ -839,14 +997,59 @@ Wick Magic Hedge reads live account data from every supported hedge exchange (Bi
 
 ### Compound Profits
 
-Trade Size adjusts automatically based on cumulative realized PnL. Every time a full cycle closes, the bot calculates the net PnL and adds it to a running offset applied to your Trade Size.
+Trade Size adjusts automatically based on cumulative realized PnL. Every time a full cycle closes, the bot calculates the net PnL and adds it to a running offset: the total profit or loss of your completed cycles.
 
-- **Winning cycle:** Next entries are slightly larger.
-- **Losing cycle:** Next entries shrink to protect capital.
+**Since v1.3.16 the Trade Size grows in proportion to that profit versus your Total Capital.** If your completed cycles made +5% of your Total Capital, every order of the next cycle (entry, re-entry and DCA) is 5% bigger. If they lost 5%, every order is 5% smaller.
+
+- **Winning cycles:** every order of the next cycle is slightly larger, in line with your real return.
+- **Losing cycles:** every order shrinks the same way to protect capital.
+
+**Why it changed:** before, the full offset was added to *every* order of the cycle, DCA included, so a few winning cycles plus several DCAs could use far more capital than the profit actually made. Existing offsets keep working with the new rule. Set **Total Capital** to your real budget, since compound now measures your return against it.
 
 (Hard floor at 25% of base size to prevent infinite shrinking.)
 
 **Compound Profits** (OrderFlow mode) and **Compound Profits (Classic TA)** are separate controls. Only one can be active at a time — the strategy auto-selects based on whether **Enable Orderflow Mode** is ON or OFF.
+
+**What changed in v1.3.15**
+- The compound offset is kept in the **pair state**, not written to `config.js`. Every config write restarted the Gunbot core, which is now gone.
+- **SHORT cycles** are counted correctly (open minus close), and only the fills of the right leg are used.
+- The offset is only seeded while a position is open, never right after a close.
+- **Switching Compound Profits off resets it.** Turn it back on to start again from your base Trade Size.
+
+### 🔥 Win Streak Trading Limit (Experimental)
+
+*Size up while a leg is winning. Back to base the moment it stops.*
+
+**Win Streak Trading Limit (%)** (in the *Experimental & Logging* tab, `0` = off) raises the **next entry** after every cycle closed in profit:
+
+- Each winning cycle adds this % of the Trading Limit to the next entry. Example with Trade Size 10 and 50%: 10 → 15 → 20 → 25...
+- The **first DCA** of a cycle or a **losing close** (Kill Position, Liquidation Guard, stop) sends it back to the base size. After a DCA it can step up again on the next profitable close.
+- Only the **entry** grows. DCA, re-buys and Max Unhedged corrections keep their normal size.
+- The **LONG and SHORT legs keep their own streak**.
+- There is no separate maximum: **Total Capital** and **Short Capital** cap the exposure.
+- When it is on, it **replaces Compound Profits** for the LONG entry size.
+- Preserved when you switch presets.
+
+```text
+🔥 Win Streak            3 → TL 25.00 USDT     ← LONG: 3 winning cycles, next entry 25
+🔥 Win Streak (SHORT)    0 → TL 10.00 USDT     ← SHORT: back to base
+```
+
+### Min Notional (USD) — Compound Guard
+
+**Min Notional (USD) — Compound Guard** protects you from orders that are too small for the exchange:
+- **With Compound Profits on**, an entry that the compound floor would push below the minimum is **sized up to Min Notional** instead of blocked. A losing streak can therefore never leave one leg unable to open while the other is uncovered.
+- **It is also the minimum for closes and partials, and the dust threshold** (positions well below it are treated as dust and get one clean close attempt).
+- A **full close is never blocked** by the exchange minimum. The minimum only applies to opening and to partials.
+
+Set it to the exchange minimum for your pair. `0` disables it.
+
+### Exchange Notes
+
+- **Hedge Exchange** is filled from the pair's Gunbot exchange when it is missing.
+- **AsterDex:** partial closes work correctly with AsterDex's own order format, and with Multi-Assets mode on, coins that are also collateral assets (SOL, ETH, BTC...) are no longer blocked by the capital guard.
+- **Bybit:** order ids from the v5 API are read correctly.
+- **Fees** come from a single source, your exchange configuration in Gunbot.
 
 ---
 
@@ -879,10 +1082,10 @@ Enable via **Re-Entry DCA: Auto Spread**, and widen or tighten the result with *
 
 Wick Magic Hedge ships with **9 ready-to-trade presets**: **5 hedge profiles**, **2 HMB variants**, **2 single-direction profiles**, plus a full manual mode. Every profile auto-configures timeframes, profit targets, trailing behavior, session gating, filters, and internal tuning — while always preserving your personal settings. These are **never overwritten** by a preset switch:
 
-- **Capital and sizing:** Total Capital, Short Capital (USD), Trade Size Per Entry, Short Trade Size Per Entry, Leverage, Min Notional, Compound Profits
+- **Capital and sizing:** Total Capital, Short Capital (USD), Trade Size Per Entry, Short Trade Size Per Entry, Leverage, Min Notional, Compound Profits, Win Streak Trading Limit
 - **Direction and timing:** Position Direction, Entry Cooldown, Institutional Trend Engine and Timeframe
 - **Your filters:** ATR Strength Classifier, ROC Momentum Filter (including Auto-Override), Volatility Percentile Gate, Institutional Absorption
-- **Your risk settings:** Profit Target Mode, Kill Position (on/off, trailing, USD thresholds, mode, ATR multipliers and trail activation), Circuit Breaker, and the whole Funding Rate Guard (on/off, Side-Aware Mode, New Entries Only, max rate)
+- **Your risk settings:** Profit Target Mode, Kill Position (on/off, trailing, USD thresholds, mode, ATR multipliers and trail activation), Circuit Breaker, the S/R Direction Exit loss mode, max loss and max position, and the whole Funding Rate Guard (on/off, Side-Aware Mode, New Entries Only, max rate)
 - **Your hedge setup:** Hedge Exchange, partner pair or exchange, and all HCM parameters (the HMB presets only switch Dynamic Ratio on)
 
 Because these are yours, a preset never switches them on or off for you. For hedge mode we recommend the `confluence` trend engine, and ATR Strength Classifier and ROC Momentum Filter ON.
@@ -891,7 +1094,7 @@ Because these are yours, a preset never switches them on or off for you. For hed
 > - **Enable Liquidation Guard:** ON (20% buffer)
 > - **Confluence: Use VWMA:** ON
 > - **Re-Entry DCA: Auto Spread:** ON, on the `long` timeframe (ATR-based re-entry spacing)
-> - **S/R Direction Exit:** OFF (timeframe `long`), **Favorable Scale-In:** OFF
+> - **S/R Direction Exit:** OFF (timeframe `long`), **Scale-In:** OFF
 
 ### How Presets Work
 
@@ -963,7 +1166,7 @@ Same 15-minute candle as Institutional, tighter targets.
 
 ### HMB Variants
 
-HMB variants are identical to their base profiles but with **Dynamic Ratio (Trend-Aware)** active. This lets the HCM ratio guard shift automatically with market direction — bullish bias allows LONG to run 1.3× heavier, bearish bias compresses it to 0.7×.
+HMB variants are identical to their base profiles but with **Dynamic Ratio (Trend-Aware)** active. This lets the HCM ratio guard shift automatically with market direction — a bullish bias lets the LONG run heavier, a bearish bias compresses it.
 
 Use HMB presets when you want the strategy to lean directionally in addition to hedging. Requires HCM parameters to be configured (at minimum: **Target Long/Short Ratio** and **Ratio Tolerance**).
 
@@ -1059,16 +1262,16 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | Parameter | Default | Description |
 |---|---|---|
 | **Strategy Preset** | `hedge_scalp` | Choose a preset: `hedge_scalp`, `hedge_scalp_fast`, `hedge_scalp_aggressive`, `hedge_institutional`, `hedge_institutional_fast`, `hedge_scalp_hmb`, `hedge_scalp_fast_hmb`, `orderflow_scalp_fast`, `orderflow_institutional_fast`, or `customized`. See Section 22 for the full comparison. |
-| **Hedge Exchange** | `bitget` | The exchange running hedge mode: `bitget`, `bybit`, `asterfutures`, `binancefutures`, `hyperliquid` or `dydx4`. Preserved across presets. See Section 27 for Binance Futures, Hyperliquid and dYdX v4. |
+| **Hedge Exchange** | `bitget` | The exchange running hedge mode: `bitget`, `bybit`, `asterfutures`, `binancefutures`, `hyperliquid` or `dydx4`. Filled from the pair's exchange when missing. Preserved across presets. See Section 27 for Binance Futures, Hyperliquid and dYdX v4. |
 | **Hedge Partner Pair (Binance Futures cross-quote only)** | *(empty)* | Binance Futures only. On the LONG pair, the exact name of the pair that holds the SHORT side (e.g. `USDC-DOGE` for a `USDT-DOGE` LONG). Leave empty on every other exchange. |
 | **Hedge Partner Exchange (Hyperliquid / dYdX v4 multi-instance only)** | *(empty)* | Hyperliquid and dYdX v4 only. On the LONG pair, the key of your second connection of the same exchange, e.g. `hyperliquid#2` or `dydx4#2`. Leave empty on every other exchange. |
 | **Hedge Role (advanced — usually auto-managed)** | `auto` | Binance Futures cross-quote only. Leave on `auto` on both pairs; the auto-created SHORT pair gets `short` written for you. |
 | **Total Capital — LONG (USD)** | `1000` | Total margin budget for the LONG side (and for both sides on single-account exchanges). Preserved across preset switches. |
 | **Short Capital (USD)** | `1000` | Margin limit for the SHORT leg, on every hedge exchange. New SHORT entries, re-entries, scale-ins and Max Unhedged corrections stop once the SHORT would use more margin than this. Lets you run asymmetric capital, e.g. 5000 on the LONG and 1000 on the SHORT. On Hyperliquid and dYdX v4 multi-instance, this is the capital of your second (SHORT) wallet. Preserved across presets. |
 | **Trade Size Per Entry (USD notional)** | `25` | Notional USD for each LONG entry. Preserved across presets. |
-| **Min Notional (USD) — Compound Guard** | `0` | Minimum USD notional the exchange accepts for futures orders. Only active when **Compound Profits** is ON. If the compound floor drops the effective Trade Size below this value, the order is blocked and logged instead of failing silently on the exchange. Set to the exchange minimum for your pair (e.g. `70` for BTC/Bybit at ~$62k: minQty 0.001 × $62k). Leave at `0` to disable. |
+| **Min Notional (USD) — Compound Guard** | `0` | Minimum USD notional the exchange accepts for futures orders. With **Compound Profits** on, a compounded entry below it is sized up to it. It is also the minimum for closes and partials and the dust threshold; a full close is never blocked. Set to the exchange minimum for your pair (e.g. `70` for BTC/Bybit at ~$62k: minQty 0.001 × $62k). Leave at `0` to disable. Preserved across presets. See Section 19. |
 | **Short Trade Size Per Entry (USD notional)** | `25` | Notional USD for each SHORT entry. Set independently for asymmetric exposure. Preserved across presets. |
-| **Compound Profits** | `false` | Auto-adjust Trade Size after each completed cycle based on realized PnL (OrderFlow mode). Floor at 25% of base. |
+| **Compound Profits** | `false` | Auto-adjust Trade Size after each completed cycle in proportion to the realized PnL versus your Total Capital, the same on entries and DCAs (OrderFlow mode). Floor at 25% of base. Turning it off resets the offset. |
 | **Warmup Sampling** | `true` | Block new OrderFlow entries until enough GA calibration samples are collected (120–180). Re-entries on existing positions are never blocked. |
 | **Compound Profits (Classic TA)** | `false` | Same as Compound Profits but for the Classic TA branch. |
 
@@ -1095,6 +1298,7 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | **Institutional Trend Timeframe** | `long` | Timeframe for the indicator: `period`, `long`, `daily`. Preserved across presets. |
 | **Enable Trend Shield (Entry Gate)** | `false` | Block entries when trend signals oppose the position direction. This is an entry gate, not a direction selector. |
 | **Trend Shield Engine** | `supertrend` | Engine for Trend Shield: `supertrend`, `sma200`, `confirm`. |
+| **Trend Debug Logs** | `false` | Enable verbose trend diagnostics in console. |
 | **SuperTrend Period** | `10` | ATR period for SuperTrend. |
 | **SuperTrend Multiplier** | `3` | ATR multiplier for SuperTrend. |
 | **Confluence Min Score** | `5` | Minimum score (2–9) to commit to a direction. Higher = fewer direction flips. |
@@ -1145,7 +1349,7 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | **Target Long/Short Ratio** | `2.0` | Target ratio of LONG notional to SHORT notional. 2.0 = LONG is 2× SHORT. Options: 0.5–3.0. |
 | **Ratio Tolerance** | `0.5` | How far the actual ratio can deviate from target before blocking entries. ±0.5 absolute. Options: 0.2–1.0. |
 | **Rebalance TL Multiplier** | `1.5` | When ratio imbalance is detected, the under-exposed side uses this multiplier on its Trade Size. Options: 1.0–3.0. |
-| **Dynamic Ratio (Trend-Aware)** | `false` | Adjust the target ratio with the trend engine. Bullish bias: ×1.3. Bearish: ×0.7. Works with the `confluence` and `emadual` engines. |
+| **Dynamic Ratio (Trend-Aware)** | `false` | Adjust the target ratio with the trend engine: higher in a confirmed bullish bias, lower in a confirmed bearish bias. Works with the `confluence` and `emadual` engines. |
 | **Max Cycle Hours** | `0` | Show sidebar warning when the current hedge cycle (both sides open) has run longer than this. 0 = disabled. |
 | **Force Close on Max Age** | `false` | When enabled and Max Cycle Hours exceeded, force-close both sides and restart. When disabled, show warning only. |
 | **Max Unhedged Mode** | `off` | `off` disables the guard. `block` pauses entries/DCA on the oversized leg once the absolute gap exceeds the limit. `rebalance` also opens gradual size on the undersized leg to close the gap. See Section 16. |
@@ -1171,16 +1375,16 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | **Re-Entry DCA Spread (%)** | `0.5` | Required % move against the position before a re-entry is allowed, on both legs. Range: 0–3%. |
 | **Re-Entry DCA: Auto Spread** | `true` | Compute the re-entry spread automatically from ATR. |
 | **Re-Entry DCA: Auto Spread Timeframe** | `long` | Timeframe for ATR-based auto spread: `period`, `long`, `daily`. |
-| **Re-Entry Scale Spread (%)** | `0` | LONG favorable scale-in distance above the last fill (0 = disabled). Range: 0–3%. |
 | **Re-Entry Reference** | `auto` | Price the next re-entry measures from. `auto`: the last partial close price if one happened this cycle, otherwise the last entry. `last_entry`: always the last fill. Both legs. |
 | **Exit: Ignore OF Side** | `false` | Allow exits even when OrderFlow doesn't confirm the opposing signal, on both legs. |
-| **Enable Favorable Scale-In** | `false` | Add to a winning position on either leg, inside the window between break-even and the trail arm point. See Section 17. |
-| **Scale-In Distance (SHORT %)** | `0` | SHORT favorable scale-in distance below the last fill. 0 disables SHORT scale-in. Range: 0–3%. |
+| **Enable Scale-In** | `false` | Add to a winning position on either leg, inside the window between break-even and the trail arm point. See Section 17. |
+| **Scale-In Distance (LONG %)** | `0` | LONG scale-in distance above its last entry (or last partial close). 0 disables LONG scale-in. Range: 0–3%. |
+| **Scale-In Distance (SHORT %)** | `0` | SHORT scale-in distance below its last entry (or last partial close). 0 disables SHORT scale-in. Range: 0–3%. |
 | **Scale-In Max Adds** | `3` | Maximum scale-in adds per cycle, per leg. 0 = unlimited. Range: 0–10. |
-| **Scale-In: Allow While Underwater** | `false` | Also allow SHORT scale-in adds on a favorable bounce while the SHORT is still net underwater. |
-| **Re-Entry Scale: Auto Spread** | `false` | Compute the scale-in spread automatically from ATR. |
-| **Re-Entry Scale: Auto Spread Timeframe** | `long` | Timeframe for the automatic scale-in spread. |
-| **Scale Only After Partial Close** | `true` | Block scale-in adds until at least one partial close has happened. |
+| **Scale-In: Allow While Underwater** | `false` | Both legs. Also allow adds on a favorable bounce while the leg is still net underwater. Max Adds still applies. |
+| **Scale-In: Auto Distance** | `false` | Both legs. Compute the scale-in distance from ATR (× Re-Entry ATR Multiplier) instead of the fixed distances. Falls back to the fixed distance while ATR is not ready. |
+| **Scale-In: Auto Distance Timeframe** | `long` | Timeframe of the ATR used by Auto Distance: `period`, `long`, `daily`. |
+| **Scale-In Only After Partial Close** | `true` | Block scale-in adds on a leg until that leg has made at least one partial close in the current cycle. |
 | **Exit: Extreme Bull Block** | `0.9` | Block LONG exit if bullish imbalance is too strong. Range: 0.5–1.0. |
 | **Exit: Extreme Bear Block** | `-0.9` | Block SHORT exit if bearish imbalance is too strong. Range: -1.0 to -0.5. |
 | **Iceberg Confirmation** | `false` | Only allow entry when iceberg orders are detected near best price on the correct side. |
@@ -1195,22 +1399,22 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | **Dump/Pump Protection** | `false` | Lower profit floor during confirmed adverse pressure for faster partial exits (dumps for the LONG, pumps for the SHORT). |
 | **Dump Protect Min Profit (%)** | `0.4` | Profit floor used while Dump/Pump Protection is active. Range: 0–1%. |
 | **Regime ATR Delta (%)** | `0.5` | Sensitivity for detecting dump/pump regime shifts. Lower = reacts more often. Range: 0–5%. |
-| **Re-Entry ATR Multiplier** | `1` | Multiplier on the ATR-based auto spread. Higher = wider spacing. Range: 0.1–5. |
+| **Re-Entry ATR Multiplier** | `1` | Multiplier on the ATR-based auto spread and on the Scale-In Auto Distance. Higher = wider spacing. Range: 0.1–5. |
+| **Iceberg Detection (%)** | `0.005` | Minimum hidden volume ratio to flag an iceberg. |
+| **Iceberg Near Price (%)** | `0.2` | How close to best price an iceberg must be to count. Range: 0–0.5%. |
+| **Iceberg Min Levels** | `10` | Minimum orderbook levels with iceberg activity. Range: 1–10. |
 | **Exit: Ignore All OF Conditions** | `false` | Bypass all OF exit conditions. Exits fire on profit target and trailing only. |
 | **Partial Close: TA Exit Signal** | `false` | Also allow partial closes on a favorable Heikin Ashi candle, without a strong OF signal. |
 
-### ATR Strength Classifier (Orderflow)
+### Protections
+
+*ATR Strength Classifier and ROC Momentum Filter share one tab. They only filter fresh entries (no open position), and both are preserved across presets.*
 
 | Parameter | Default | Description |
 |---|---|---|
-| **ATR Strength Classifier** | `false` | Enable ATR regime classification. Raises entry thresholds in extreme low and high volatility states (dead and rekt). Preserved across presets. |
+| **ATR Strength Classifier** | `false` | Enable ATR regime classification. Raises entry thresholds in extreme low and high volatility states (dead and rekt). |
 | **ATR SMA Period** | `50` | Number of candles to use for the ATR baseline. Minimum 10. |
-
-### ROC Momentum Filter (Orderflow)
-
-| Parameter | Default | Description |
-|---|---|---|
-| **ROC Momentum Filter** | `false` | Block new LONG and SHORT entries when candle momentum is decelerating. Applies to fresh entries only — not DCA. Preserved across presets. |
+| **ROC Momentum Filter** | `false` | Block new LONG and SHORT entries when candle momentum is decelerating. Applies to fresh entries only — not DCA. |
 | **Auto-Override on Confluence Trend** | `false` | Skip the momentum veto when the Confluence engine already backs the entry direction. Only with the `confluence` engine. |
 | **ROC Candle Span** | `1` | Number of candles over which each ROC value is calculated. |
 | **ROC Lookback Bars** | `3` | Number of consecutive ROC values to check for deceleration. Range: 2–6. |
@@ -1225,15 +1429,17 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | **S/R Confluence Zone (%)** | `1` | Max gap between timeframe pivots to merge into one zone. Range: 0.1–5%. |
 | **Allow 4h-Only S/R Levels** | `false` | Accept standalone 4h levels when no daily or confluent level is near price. |
 | **Enable Smart S/R Bias** | `true` | Gate direction based on nearby S/R zones. Near support → LONG only. Near resistance → SHORT only. |
-| **Break Confirmation Candles** | `3` | Candles that must close past a zone to confirm a break. Options: 1–10. |
+| **Break Confirmation Candles** | `3` | Candles that must close past a zone to confirm a break, counted on the level's own timeframe (4h candles for a 4h level, daily for a daily level). Options: 1–10. |
 | **Max Re-Entries per S/R Level** | `2` | Maximum re-entries at the same S/R level before waiting for the next zone, on both legs. 0 = unlimited. Range: 0–10. |
 | **S/R Direction Exit** | `false` | Early exit when position contradicts S/R bias and imbalance has flipped. Small positions only. In hedge mode, this can close a leg early — see Section 6. |
-| **Direction Exit Max Position (×)** | `2` | Max position size (× single trade margin) for Direction Exit to fire. Range: 1–5. |
-| **Direction Exit Max Loss (%)** | `2` | Max ROE loss tolerated for Direction Exit. Range: 0.5–10%. |
+| **Direction Exit Max Position (×)** | `2` | Max position size (× single trade margin) for Direction Exit to fire. To keep it active after DCAs: 1 + allowed DCAs + 1. Range: 1–10. Preserved across presets. |
+| **Direction Exit Max Loss (%)** | `2` | Max loss tolerated for Direction Exit, measured per Loss Mode. Range: 0.5–10%. Preserved across presets. |
+| **Direction Exit Loss Mode** | `price` | `price`: % of price change from entry (leverage-independent). `margin`: % of margin used, scales with leverage. Both legs. Preserved across presets. |
 | **Direction Exit Timeframe** | `long` | Which S/R timeframes the exit reacts to: `all`, `long`, or `daily` (most conservative). |
-| **Direction Exit Min Hold (candles)** | `2` | Minimum candles in position before the exit may close it. 0 = off. Range: 0–10. |
+| **Direction Exit Min Hold (candles)** | `10` | Minimum main-period candles in position before the exit may close it. LONG measured from its entry fill, SHORT from its last own order. 0 = off. Range: 0–20. |
 | **Direction Exit Imbalance Mode** | `threshold` | `threshold`: imbalance must cross the calibrated threshold. `sign`: any opposing imbalance counts (very sensitive). |
 | **Direction Exit Strict Timeframe** | `true` | With `long` or `daily`, ignore levels merged with a short-term level. |
+| **Direction Exit Confluence Confirmation** | `false` | Extra confirmation before closing: the Confluence Score must also confirm the trend turned against the position. Works with any Institutional Trend engine. |
 
 ### Institution Hours (Orderflow)
 
@@ -1265,7 +1471,7 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | **Legacy Fast Partial Close** | `true` | Use the faster, simpler partial close algorithm. |
 | **Partial Close: Orderflow Gate** | `false` | Use OrderFlow imbalance as the gate for partial closes, even in Classic TA mode. |
 | **Allow Partial Close Below Entry** | `false` | Allow a partial close while the position is below its average entry, if the specific fill being closed is profitable. Both legs. See Section 17. |
-| **True Cost Basis LONG (auto)** / **True Cost Basis SHORT (auto)** | `0` | Maintained automatically by the strategy for crash recovery. Do not edit. See Section 17. |
+| **True Cost Basis LONG (auto)** / **True Cost Basis SHORT (auto)** | `0` | Manual recovery override only. The strategy tracks the True Cost in the pair state and never writes it here. Leave at `0`; set it only after losing the pair state mid-cycle (both on the LONG pair). Ignored if more than 15% away from the current entry, used for one cycle only. See Section 17. |
 
 ### Trailing Settings
 
@@ -1276,6 +1482,7 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | **Max Dynamic Trail (%)** | `2` | Maximum trailing distance. |
 | **Minimal Trailing** | `0.2` | Tighter trailing % for high-volatility situations. |
 | **Enable Elastic Trailing** | `true` | Recalculate the trailing stop based on volatility, volume and other metrics. |
+| **Detailed Trailing Logs** | `false` | Enable verbose trailing diagnostics in console. |
 
 ### Funding
 
@@ -1306,9 +1513,105 @@ Below are all configurable parameters organized by GUI section. **GUI labels** s
 | Parameter | Default | Description |
 |---|---|---|
 | **DCA Drop (%)** | `1` | Minimum adverse move from the last entry before a Classic TA re-entry. Range: 0.1–5%. |
+| **DCA Zone Threshold (%)** | `0.5` | Width of the DCA zone around the target level. Range: 0–2%. |
+| **DCA Aggressive Range (%)** | `3` | Extended DCA range for aggressive modes. Range: 0.5–10%. |
 | **Max DCA Trades** | `3` | Maximum Classic TA re-entries per cycle. Range: 0–10. |
+| **RSI DCA Max Level** | `60` | LONG: RSI must be below this for a DCA. SHORT: mirrored automatically (RSI above 100 minus this value). Range: 20–90. |
+| **Force DCA Always On** | `false` | Bypass DCA cooldowns and conditions. Use with caution. |
+| **DCA Freeze Threshold (%)** | `0` | After a partial close or DCA, freeze further Classic TA DCA until price has moved this % adversely. Ignored in OrderFlow mode. Range: 0–3%. |
 
-*(All other sections — Limit Orders, Fear & Greed Index, CMC FGI, FGI Mimix, TA Indicators, TA Entry Modes, Breakout & Pullback, the remaining Classic TA DCA settings, Experimental & Logging — are identical to the Wick Magic Futures wiki. See [Full Settings Reference](https://github.com/truitaman/OrderFlow-Magic-Futures/wiki#-17-editor-settings-reference).)*
+### Limit Orders
+
+| Parameter | Default | Description |
+|---|---|---|
+| **Enable Limit Orders** | `false` | Place limit orders with smart orderbook placement instead of market orders. |
+| **OL Max Price Drift (%)** | `0.1` | Maximum allowed price move before cancelling and re-placing limit order. Range: 0.05–2%. |
+| **OL Orderbook Depth** | `10` | Number of top orderbook levels to consider for placement. |
+| **OL Time To Live (seconds)** | `15` | Max seconds a limit order stays open before re-evaluation. |
+| **OL Price Offset** | `0` | Price offset from best level. Range: 0–5. |
+| **OL Close Slippage %** | `0` | Allowed slippage on close orders. Range: 0–0.5%. |
+
+### Fear & Greed
+
+*Alternative.me (free), CoinMarketCap (API key required) and the Mimix scaling profile share one tab, ordered by source. Cache and CMC debug settings are no longer in the editor and keep their default values; existing configs are kept. When the source is CoinMarketCap, Mimix uses CMC's own bands (0-20 / 20-40 / 40-60 / 60-80 / 80-100) instead of the Alternative.me bands shown in the labels.*
+
+| Parameter | Default | Description |
+|---|---|---|
+| **Enable Fear & Greed (Alternative.me)** | `false` | Use the Alternative.me FGI as a global shield that blocks entries in extreme sentiment. |
+| **FGI Minimum Entry** | `40` | Below this value, new entries are blocked. |
+| **FGI Tight Exit** | `80` | Above this value, tight trailing/exit mode is enabled. |
+| **FGI Strict Mode** | `false` | Apply FGI gating to DCA re-entries as well as new entries. |
+| **Enable CMC Fear & Greed** | `false` | Activates the CoinMarketCap FGI module (requires API key). |
+| **CoinMarketCap API Key** | *(empty)* | Your CMC API key. |
+| **CMC Minimum Entry** | `40` | Below this value, new entries are blocked. |
+| **CMC Strict Mode** | `false` | Apply CMC gating to DCA re-entries. |
+| **Use CMC Scale Trading Limit** | `false` | Dynamically scale Trade Size Per Entry using CMC FGI. |
+| **Use FGI Mimix Profile** | `false` | Dynamically scales Trade Size Per Entry by sentiment: bigger entries in fear, smaller in greed. |
+| **Multiplier: Extreme Fear (0-24)** | `1.25` | Capital multiplier during Extreme Fear. Range: 0.1–5. |
+| **Multiplier: Fear (25-44)** | `1.1` | Capital multiplier during Fear. Range: 0.1–5. |
+| **Multiplier: Neutral (45-54)** | `1` | Capital multiplier during Neutral sentiment. Range: 0.1–5. |
+| **Multiplier: Greed (55-74)** | `0.8` | Capital multiplier during Greed. Range: 0.1–5. |
+| **Multiplier: Extreme Greed (75-100)** | `0.6` | Capital multiplier during Extreme Greed. Range: 0.1–5. |
+
+### TA Indicators
+
+| Parameter | Default | Description |
+|---|---|---|
+| **RSI Length** | `14` | RSI indicator period. |
+| **RSI Entry Level (oversold)** | `30` | RSI level considered oversold for entries. |
+| **RSI Exit Level (overbought)** | `70` | RSI level considered overbought for exits. |
+| **Ultra RSI Entry Level (oversold)** | `33` | Relaxed oversold level for Ultra Aggressive mode. Range: 20–50. |
+| **Ultra RSI Exit Level (overbought)** | `71` | Relaxed overbought level for Ultra Aggressive mode. Range: 60–90. |
+| **Low Volume Threshold** | `0.2` | Volume ratio below which the market is considered quiet. Range: 0–2. |
+| **High Volume Threshold** | `2` | Volume ratio above which volume is considered unusually high. Range: 0–3. |
+| **Volume Lookback Period** | `50` | Number of candles to compute average volume. |
+| **Wick Ratio Index Threshold** | `0.2` | Minimum wick-to-body ratio for wick-based entries. Range: 0.1–1. |
+| **Bollinger Bands STD** | `1.25` | Standard deviation multiplier for Bollinger Bands. |
+| **SMA Period** | `50` | Simple Moving Average period. |
+| **DCA Spread (%)** | `0.5` | Spread for TA-mode DCA entries. Range: 0.1–3%. |
+
+### TA Entry Modes
+
+| Parameter | Default | Description |
+|---|---|---|
+| **Aggressive Mode** | `false` | Enable aggressive entry logic (relaxed conditions). |
+| **Ultra Aggressive Mode** | `false` | Enable ultra aggressive entry logic (most relaxed). |
+| **Enable Breakout Entry** | `false` | Detect and trade price breakouts. |
+| **Breakout Without Trend Gate** | `false` | Allow breakout entries even without a confirmed trend. |
+| **Stack Breakouts After Partial** | `false` | Allow additional breakout entries after a partial close. |
+| **Enable Pullback Entry (Trend)** | `false` | Entry on trend pullbacks with confirmed trend. |
+| **Enable Pullback Entry (No Trend)** | `false` | Entry on pullbacks without requiring a confirmed trend. |
+| **Use Heikin Ashi Entry** | `true` | Use Heikin Ashi candle signals for TA entries. |
+| **Use Heikin Ashi 2-Candle Entry** | `false` | Require two consecutive HA candles for confirmation. |
+| **Exit Drop Fallback (%)** | `0.5` | Fallback exit trigger if price drops this % from peak. Range: 0.1–5%. |
+
+### Breakout & Pullback Configuration
+
+| Parameter | Default | Description |
+|---|---|---|
+| **Breakout Lookback Bars** | `75` | Number of bars to scan for the highest high / lowest low. Range: 10–200. |
+| **Breakout Buffer (%)** | `0.5` | Price must exceed the breakout level by this %. Range: 0–3%. |
+| **Breakout RSI Level** | `80` | RSI must be above this for breakout confirmation. Range: 60–95. |
+| **Breakout Cooldown (candles)** | `15` | Minimum candles between breakout entries. Range: 1–50. |
+| **Breakout Timeframe** | `normal` | `normal` (main period) or `long` (HTF breakouts). |
+| **Bollinger Band Breakout** | `false` | Use BB upper/lower band as breakout trigger. |
+| **BB Breakout: Close Confirm** | `false` | Require candle close outside BB, not just wick. |
+| **Pullback Cooldown (candles)** | `10` | Minimum candles between pullback entries. Range: 1–30. |
+| **RSI Pullback Confirmation Level** | `31` | RSI must cross up through this level for pullback confirmation. Range: 20–50. |
+| **Pullback Up Price (%)** | `0` | Required price rebound % to confirm pullback. Range: 0–3%. |
+
+### Experimental & Logging
+
+| Parameter | Default | Description |
+|---|---|---|
+| **Enable Console Logging** | `true` | Show detailed strategy logs in the Gunbot console. |
+| **Dump Log to File** | `false` | Write full logs to disk (performance impact). |
+| **Confluence Entry Gate** | `false` | Each leg only opens a fresh position when the Confluence Score backs its own side (bull score for the LONG, bear score for the SHORT, at least Min Score and above the other side). Rebuys and DCA are not affected. See Section 18. |
+| **HCM Rebalance Waits For Signal** | `false` | Max Unhedged `rebalance` only. The correction on the light leg waits for the same conditions as a normal entry of that leg instead of opening at market. The SHORT never reopens below its last order. See Section 16. |
+| **HCM Smart Rebalance** | `false` | Max Unhedged `rebalance` only. The light leg rebalances with its own normal entries, made bigger by the Rebalance TL Multiplier. A leg that closed on its own exit comes back with its next normal entry. See Section 16. |
+| **Win Streak Trading Limit (%)** | `0` | Each cycle closed in profit raises the next entry of that leg by this % of the Trading Limit. Back to base on the first DCA or a losing close. Long and short keep their own streak. Replaces Compound for the LONG entry when on. `0` = off. See Section 19. |
+| **Partial Close: Auto Distance** | `false` | The partial close target follows volatility, using the DCA Auto Spread Timeframe and Re-Entry ATR Multiplier. Never closer than Minimum Profit to Exit, fees added on top. Both legs. Requires Enable Partial Close. See Section 17. |
+| **Strategy Nickname** | `Wick Magic Hedge` | Display name shown in tournament and leaderboard stats. |
 
 ---
 
@@ -1318,10 +1621,10 @@ Both sides are visible simultaneously. The LONG master shows the full state; the
 
 ### LONG Master Sidebar
 
-This is a v1.3.2 example from a Hyperliquid multi-instance hedge: USDC-HYPE at **92.09**, LONG on one wallet (3.52 HYPE @ 92.35) and SHORT on the second (1.76 HYPE @ 91.85), sitting right on the 2.00 target ratio. Prices come from a live pair; position and PnL figures are illustrative. Note the wallet-labeled balances (`Wallet Bal (LONG)` / `Wallet Bal (SHORT)`), so you always know which wallet you are reading:
+This is an example from a Hyperliquid multi-instance hedge: USDC-HYPE at **92.09**, LONG on one wallet (3.52 HYPE @ 92.35) and SHORT on the second (1.76 HYPE @ 91.85), sitting right on the 2.00 target ratio. Prices come from a live pair; position and PnL figures are illustrative. Note the wallet-labeled balances (`Wallet Bal (LONG)` / `Wallet Bal (SHORT)`), so you always know which wallet you are reading:
 
 ```text
-🌊 WM Hedge v1.3.2                LONG
+🌊 WM Hedge v1.3.16               LONG
 📊 Market Type                    🐂 BULLISH
 ROC (annualized)                  159.03%
 ────────────────────────────────────────
@@ -1415,7 +1718,7 @@ Order Type                        💸 Market
 
 On Bitget, Bybit and Binance Futures, the same tile set applies, minus the Open Interest tiles. On AsterDex and dYdX v4, the Open Interest tiles are included too, same as Hyperliquid. On AsterDex, Bitget and Bybit a **⏱️ Funding Interval** tile shows the symbol's live funding interval.
 
-After a below-entry partial close, the **🧾 True Cost** and **💵 True uPnL** tiles appear in each leg's block (see Section 17).
+After a below-entry partial close, the **🧾 True Cost** and **💵 True uPnL** tiles appear in each leg's block (see Section 17). The LONG's **Next Partial Close** tile sits inside the LONG block, next to its SHORT counterpart. With the experimental **Confluence Entry Gate** on, a **🧭 Confluence gate** tile shows whether the current side may open.
 
 ### SHORT Slave Sidebar
 
@@ -1427,8 +1730,8 @@ The SHORT pair shows a focused view of its own position:
 💰 ROE                      -0.182%
 📊 uPnL                     -0.31 USDT
 🏷 Mark                     66420.0
-🎯 Target Exit              65630.00     ← GAIN 1.2% below entry
-📐 Min Profit               0.9% → 65820.60    ← trail activation price
+🎯 Target Exit              65630.00     ← GAIN 1.2% below entry (or below the True Cost)
+📐 Min Profit               0.9% → 65820.60    ← trail activation price, from the True Cost when active
 🎗️ Dyn Trail                0.42%
 🔻 Trail Stop               n/a          ← trail not yet active
 💥 Liq                      72310.00
@@ -1436,6 +1739,8 @@ The SHORT pair shows a focused view of its own position:
 🏦 Wallet                   520.40 USDT
 🔓 Available                480.30 USDT
 ```
+
+After a below-entry partial close, the SHORT pair also shows its own **🧾 True Cost** and **💵 True uPnL** tiles, matching the 🧾 TCB SHORT line on its chart.
 
 When the SHORT trail is active, a chart line appears at the trail stop level:
 ```text
@@ -1446,7 +1751,7 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 
 | Tile | Description |
 |---|---|
-| **🌊 WM Hedge v1.3.2** | Active branch: `LONG` or `SHORT` direction |
+| **🌊 WM Hedge v1.3.16** | Active branch: `LONG` or `SHORT` direction |
 | **📊 Market Type** | Confluence-derived bias: 🐂 BULLISH / 🐻 BEARISH / ⚔️ CONFLICT / ⏳ WARMING |
 | **── 🔴 SHORT ──** | SHORT pair position: qty @ entry price, or "No position" |
 | **💰 SHORT ROE** | SHORT price-only ROE at current leverage |
@@ -1463,7 +1768,7 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 | **⚖️ Unhedged** | Absolute LONG/SHORT notional gap vs your limit, in Trading Limits, and which side is light. `⚠️ CANNOT HEDGE` when a needed correction could not be placed. Only shown when Max Unhedged Mode is not `off`. |
 | **🛡️ Core Hedge** | Trend-Aware Core Hedge state: `inactive`, `escalating`, or the SHORT quantity currently `protected` as core |
 | **🕐 Cycle Age** | Time both sides have been simultaneously open / max hours |
-| **📈 Scale up** / **📉 Scale down** | Next favorable scale-in level for the active branch, or `OFF` when scale-in is disabled |
+| **📈 Scale up** / **📉 Scale down** | Next scale-in level for the active branch, `⏳ waiting profit` while the leg is not yet in the profit window, or `OFF` when scale-in is disabled |
 | **📊 ATR Strength** | Regime classification: DEAD / WEAK / AVERAGE / STRONG / REKT + multiplier |
 | **📉 ROC Filter** | ROC parameters display when enabled |
 | **🏦 Wallet Bal (LONG)** | LONG connection's wallet balance, wallet-labeled for multi-instance setups |
@@ -1473,6 +1778,25 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 | **⏱️ Funding Interval** | Live funding interval of the symbol (AsterDex, Bitget, Bybit) |
 | **🛡️ Funding Guard (LONG)** | LONG-specific funding guard status |
 | **🛡️ Funding Guard (SHORT)** | SHORT-specific funding guard status (shown on SHORT sidebar) |
+| **🧭 Confluence gate** | Only with Confluence Entry Gate on: `OK (bull/bear)`, `BLOCK (bull/bear)` or `warming` |
+| **🌊 Partial SELL** | `ACTIVE` / `READY` / `⏳ waiting HA red` (LONG) / `⏳ waiting HA green` (SHORT) |
+| **🔒 Above guard** | Scale-In guard state: `OFF` / `PARTIAL OK ✓` (only after a real partial close) / `WAITING PARTIAL` |
+| **🤖 Smart Capital** | `ENABLED` / `DISABLED` from your config, or `FIRED` once the hard reduction has triggered |
+| **🔪 Kill Position** | `OFF`, or current uPnL vs kill threshold, with `[ATR]` in ATR mode |
+
+### 📈 Chart Lines
+
+Both charts use the same line layout as Wick Magic Futures, with labels pinned to the price scale and white label text on every line:
+
+| Line | Meaning |
+|---|---|
+| **Entry** | The leg's average entry from the exchange |
+| **🎯 Target Exit** | The full-close target, measured from the True Cost when it is active |
+| **🧾 TCB LONG / 🧾 TCB SHORT** | The leg's True Cost Basis, when below-entry partials are on. The SHORT line also appears on the SHORT pair chart. |
+| **🔪 Kill Stop / 🔪 Trail** | The Kill Position hard stop (`[ATR]` in ATR mode) and, once armed, the trailing kill level |
+| **Next Re-Long / Re-Short / Scale** | The next re-entry or Scale-In trigger. Scale lines show `waiting profit` until an add can really fire. |
+| **Next Partial** | The next partial close. A partial held back by the last-slice or minimum-position rules is marked as blocked. |
+| **S/R levels** | Support and resistance lines, computed on the master and shown on both charts |
 
 ---
 
@@ -1484,7 +1808,7 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 | **SHORT entry signal** | Bearish institutional trend only | OB bearish imbalance + institutional trend |
 | **LONG DCA** | Fixed % drop ladder | OF signal + ATR-derived spread |
 | **SHORT DCA** | Fixed % rise ladder | OF signal + ATR-derived spread (same engine as the LONG) |
-| **Favorable Scale-In** | Not used | Both legs, inside the profit window |
+| **Scale-In** | Not used | Both legs, inside the profit window |
 | **Self-adapting** | No | Yes — GA recalibrates every 4h, on volatility shifts, and in one-directional runs |
 | **S/R zone limits** | None | Max re-entries per S/R level |
 | **Smart S/R Bias** | None | Support → LONG, resistance → SHORT |
@@ -1492,7 +1816,7 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 | **Session gating** | None | Institution Hours (scout or block, with Weekend Mode) |
 | **ATR Strength** | Not used | Regime-based threshold multiplier |
 | **ROC Momentum** | Not used | Blocks decelerating fresh entries |
-| **Auto-compounding** | Compound Profits (Classic TA) | Compound Profits |
+| **Auto-compounding** | Compound Profits (Classic TA), proportional to return on capital | Compound Profits, proportional to return on capital |
 | **Emergency exit** | Kill Position (USD/ATR — both sides) | Kill Position (USD/ATR — both sides) |
 | **Liquidation safety** | Liquidation Guard | Liquidation Guard |
 | **Combined PnL control** | HCM (shared — applies to both branches) | HCM (shared) |
@@ -1500,6 +1824,9 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 | **Direction engine** | Institutional Trend (confluence recommended) | Institutional Trend (confluence recommended) |
 | **Funding awareness** | Live rate + Side-Aware Guard | Live rate + Side-Aware Guard |
 | **Open Interest** | OI Guard (HL, AsterDex, dYdX v4) | OI Guard (HL, AsterDex, dYdX v4) |
+| **Trend-backed entries** | Not used | Confluence Entry Gate (experimental, per leg) |
+| **Signal-gated rebalance** | HCM Rebalance Waits For Signal / Smart Rebalance (experimental, shared) | HCM Rebalance Waits For Signal / Smart Rebalance (experimental, shared) |
+| **True Cost tracking** | Per leg, after below-entry partials | Per leg, drives target, trailing and re-entries |
 
 ---
 
@@ -1515,7 +1842,7 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 
 **Use `confluence` mode for direction, not `supertrend`.** In hedge mode, a direction flip means: close nothing, stop opening new positions on the old direction, and start opening on the new direction. If SuperTrend flips on every 5m candle, the bot never accumulates properly on either side. Confluence requires multiple confirmations to flip — it gives each side time to build a real position.
 
-**Enable `Dynamic Ratio (Trend-Aware)` once the confluence engine is stable on your pair.** When confidence is high in one direction, allowing that side to run 1.3× heavier than the neutral ratio is where hedge mode generates its best results. But enable it only after you've seen the confluence scores stabilize — in the first 24 hours on a new pair, confluence can be noisy as the indicators warm up.
+**Enable `Dynamic Ratio (Trend-Aware)` once the confluence engine is stable on your pair.** When confidence is high in one direction, allowing that side to run heavier than the neutral ratio is where hedge mode generates its best results. But enable it only after you've seen the confluence scores stabilize — in the first 24 hours on a new pair, confluence can be noisy as the indicators warm up.
 
 **Watch `⚖️ L/S Ratio` in the sidebar daily.** If one side is consistently blocked by the ratio guard, it means the strategy is creating a directional bias you may not have intended. Reduce the **Trade Size Per Entry** on the dominant side, or increase the target ratio, or enable **Dynamic Ratio** to let the market bias drive the allocation.
 
@@ -1527,7 +1854,13 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 
 **Add Trend-Aware Core Hedge only after `rebalance` feels right.** Core Hedge builds on top of Max Unhedged `rebalance`. Get comfortable with plain `rebalance` first, then enable Core Hedge with the default 1.3 ceiling and raise it gradually.
 
-**Keep Favorable Scale-In capped.** Every add in profit worsens your average entry. Start with the default of 3 adds per leg and keep **Scale Only After Partial Close** on until you have seen a few cycles.
+**Keep Scale-In capped.** Every add in profit worsens your average entry. Start with the default of 3 adds per leg and keep **Scale-In Only After Partial Close** on until you have seen a few cycles.
+
+**Using Max Unhedged `rebalance`? Try HCM Rebalance Waits For Signal first.** It keeps the rebalance but stops the light leg from opening at the worst price right after a DCA on the other leg. Add **HCM Smart Rebalance** once you have watched a few cycles. Both are experimental.
+
+**Using S/R Direction Exit with DCA?** Raise Direction Exit Max Position to 1 + your allowed DCAs + 1, otherwise the exit stops watching after the first adds. Leave Min Hold at the new default of 10 candles.
+
+**Set Min Notional once compounding is on.** It now raises a compounded size to the exchange minimum instead of blocking the leg, and also protects partials and dust cleanup.
 
 **Kill Position is a hedge-wide stop, not a side-specific one.** When it fires, both sides close. If you configure Kill Position Loss (USD) as a tight stop (e.g. -$20), you may trigger it on normal LONG fluctuations even while the SHORT is profitable. Either use ATR mode (which scales with actual volatility), or set the USD threshold wide enough that it only catches true disasters — not normal DCA drawdown on the LONG side.
 
@@ -1543,7 +1876,7 @@ When the SHORT trail is active, a chart line appears at the trail stop level:
 
 **Watch for tension between Short Capital and Dynamic Ratio.** If Dynamic Ratio wants more SHORT exposure than your capital cap allows, new SHORT entries are blocked and logged instead of exceeding the cap. If you see this often, raise the cap or adjust the ratio rather than leaving the two fighting each other.
 
-**Set `Min Notional (USD) — Compound Guard` once compounding is on**, on any exchange. As profits compound and trade size shrinks, an order can silently drop below the exchange minimum and get rejected. This setting catches it and logs it clearly instead.
+**Set `Min Notional (USD) — Compound Guard` once compounding is on**, on any exchange. As losses compound and trade size shrinks, an order could drop below the exchange minimum and get rejected. With this set, the order is sized up to the minimum instead.
 
 **Run one exchange family per Gunbot instance.** The strategy's cross-exchange safety guard protects you either way, but the cleanest setup — and the easiest to reason about — is one family (e.g. `hyperliquid` + `hyperliquid#2`, `dydx4` + `dydx4#2`, or Bitget/Bybit/AsterDex alone) per instance.
 
@@ -1717,6 +2050,14 @@ Everything outside the `exchanges` block — the `pairs`, `strategies`, `bot`, `
 ---
 
 ## 🆕 30. Version History
+
+### v1.3.16
+
+Compound Profits proportional to your return on capital, Win Streak Trading Limit (experimental), Partial Close Auto Distance (experimental), SHORT exits fixed on Bitget and Bybit, Smart Rebalance after an emergency SHORT close, True Cost tiles on the SHORT pair, and clearer logs. See [What's New in v1.3.16](#-whats-new-in-v1316).
+
+### v1.3.15
+
+See [What's New in v1.3.16](#-whats-new-in-v1316) at the top of this page for the full list: HCM Smart Rebalance and Rebalance Waits For Signal, Confluence Entry Gate, S/R Direction Exit upgrades, SHORT partial and trailing parity, reliable Kill Position trailing, True Cost per leg everywhere, rebuilt Compound, Min Notional sizing, restart safety, new Protections and Fear & Greed tabs, and the Futures chart layout.
 
 ### v1.3.2
 
